@@ -62,6 +62,7 @@ namespace HostToolsSelfTest
             yield return Until(() => SaveGameManager.Instance != null && SaveGameManager.Instance.GetSaveInfoData() != null, 60f, o);
             if (!o.Ok) { Check("the save list loads", false, "60 s"); Finish(); yield break; }
             if (!Setup()) { Finish(); yield break; }
+            BackUpHostToolsFiles();
 
             yield return Guard("ban store and audit log", StoreChecks());
             yield return Guard("console on the main menu", Answers("bans", "bans"));
@@ -93,6 +94,7 @@ namespace HostToolsSelfTest
             yield return Guard("time and weather locks", LockChecks());
             GuardStrangers(hn);
             yield return Guard("leaving releases the joins hold", LeaveChecks(hn));
+            yield return Guard("the plain Host button stays vanilla", VanillaChecks(slot));
 
             foreach (var l in Errors) Info("error during run: " + l);
             Application.logMessageReceived -= OnLog;
@@ -123,11 +125,56 @@ namespace HostToolsSelfTest
             e.Value = value;
         }
 
+        private float? _savedHour;
+        private string _savedWeather;
+        private string _bansBackup, _auditBackup;
+
+        private T HostToolsSetting<T>(string section, string key) => _cfg[section, key] is ConfigEntry<T> e ? e.Value : default;
+
+        // bans.json and audit.log are copied aside before the test touches them and put back after (data safety; the
+        // laptop and desktop runners also restore BepInEx/config, but a run by hand doesn't).
+        private void BackUpHostToolsFiles()
+        {
+            string folder = Path.Combine(Paths.ConfigPath, "HostTools");
+            string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            _bansBackup = Copy(Path.Combine(folder, "bans.json"), stamp);
+            _auditBackup = Copy(Path.Combine(folder, "audit.log"), stamp);
+            Info($"backed up: bans.json {(_bansBackup ?? "(none)")}, audit.log {(_auditBackup ?? "(none)")}");
+        }
+
+        private static string Copy(string file, string stamp)
+        {
+            if (!File.Exists(file)) return null;
+            string to = file + ".selftest-" + stamp;
+            File.Copy(file, to, true);
+            return to;
+        }
+
+        private void PutBackHostToolsFiles()
+        {
+            string folder = Path.Combine(Paths.ConfigPath, "HostTools");
+            foreach (var (file, backup) in new[] { (Path.Combine(folder, "bans.json"), _bansBackup), (Path.Combine(folder, "audit.log"), _auditBackup) })
+            {
+                try
+                {
+                    if (backup != null) { File.Copy(backup, file, true); File.Delete(backup); }
+                    else if (File.Exists(file)) File.Delete(file);   // the test made it
+                }
+                catch (Exception e) { Info($"couldn't put back {file}: {e.Message} (the backup is {backup})"); }
+            }
+            try { if (File.Exists(Path.Combine(folder, "bans.json.bak")) && _bansBackup == null) File.Delete(Path.Combine(folder, "bans.json.bak")); } catch (Exception) { }
+            // Reload so the running mod matches the restored file.
+            typeof(HostTools.Api).Assembly.GetType("HostTools.BanStore")?.GetMethod("Load", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)?.Invoke(null, null);
+        }
+
         protected override void Restore()
         {
+            if (_savedHour.HasValue && _cfg["World", "LockedHour"] is ConfigEntry<float> h) h.Value = _savedHour.Value;
+            if (_savedWeather != null && _cfg["World", "LockedWeather"] is ConfigEntry<string> wt) wt.Value = _savedWeather;
             foreach (var kv in _saved) kv.Key.BoxedValue = kv.Value;
             if (_opts != null) _opts.bOnlyFriends = _wasFriendsOnly;
             try { HostTools.Api.Unban("DirectIp", _testId, "selftest"); } catch (Exception) { }
+            PutBackHostToolsFiles();
         }
 
         // ---------------------------------------------------------------- store
@@ -146,6 +193,10 @@ namespace HostToolsSelfTest
             Check("IsBanned says so", HostTools.Api.IsBanned("DirectIp", _testId));
             string json = File.Exists(bans) ? File.ReadAllText(bans) : "";
             Check("bans.json holds the ban", json.Contains(_testId) && json.Contains("self-test ban") && json.Contains("Self-test player"), $"{json.Length} chars");
+            // Read the file back the way a restart would: the ban must survive it.
+            var reload = typeof(HostTools.Api).Assembly.GetType("HostTools.BanStore")?.GetMethod("Load", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            if (reload != null) reload.Invoke(null, null);
+            Check("the ban survives reloading bans.json", reload != null && HostTools.Api.IsBanned("DirectIp", _testId), reload == null ? "BanStore.Load not found" : "");
             Check("a second ban of the same ID is refused", HostTools.Api.Ban("DirectIp", _testId, "x", "again", "selftest") == HostTools.Api.Result.AlreadyBanned);
             Check("an unknown platform is refused", HostTools.Api.Ban("Floppy", "1", "x", "x") == HostTools.Api.Result.NoPlatformId);
             yield return Answers("bans", _testId);
@@ -153,7 +204,7 @@ namespace HostToolsSelfTest
             yield return Frames(3);
             Check("unban by ID lifts it", !HostTools.Api.IsBanned("DirectIp", _testId));
             json = File.Exists(bans) ? File.ReadAllText(bans) : "";
-            Check("bans.json no longer holds it", !json.Contains(_testId));
+            Check("bans.json no longer holds it, and still has its list", !json.Contains(_testId) && json.Contains("\"bans\""), $"{json.Length} chars");
             Check("unbanning again says not banned", HostTools.Api.Unban("DirectIp", _testId) == HostTools.Api.Result.NotBanned);
 
             HostTools.Api.Audit("selftest", "self-test entry", _testId, "audit check");
@@ -345,20 +396,29 @@ namespace HostToolsSelfTest
             int pick = all.Length > 1 ? (start + 1) % all.Length : 0;
             Info($"weather {start} -> lock {pick} of {all.Length}; time {d.GetTimeOfDay():F1}");
 
+            _savedHour = HostToolsSetting<float>("World", "LockedHour");
+            _savedWeather = HostToolsSetting<string>("World", "LockedWeather");
+            int dayBefore = d.GetDayNum();
             Cmd("lock time 12");
             Cmd("lock weather " + pick);
             yield return Wait(2f);
+            Check("locking the clock doesn't start a new day", d.GetDayNum() == dayBefore, $"day {dayBefore} -> {d.GetDayNum()}");
             Check("lock time 12 holds noon (90 degrees) and stops the clock", Mathf.Abs(Mathf.DeltaAngle(d.GetTimeOfDay(), 90f)) < 1f && d.GetSpeed() == 0f,
                 $"time {d.GetTimeOfDay():F1}, speed {d.GetSpeed()}");
             Check($"lock weather {pick} sets it", Array.IndexOf(all, w.GetCurrentWeatherData()) == pick, $"{Array.IndexOf(all, w.GetCurrentWeatherData())}");
 
             // What sleeping does (WorldManagerSleep): SetMorning, then a weather roll. Also the automatic change.
+            int dayAtNoon = d.GetDayNum();
             d.SetMorning();
             for (int i = 0; i < 5; i++) w.NextRndWeatherType();
             w.ServerSetWeatherByIndex(start == pick ? (pick + 1) % all.Length : start, true);
+            // Read in the same frame: the twice-a-second enforcer can't have run, so only the patches can explain a pass.
+            float timeNow = d.GetTimeOfDay();
+            int weatherNow = Array.IndexOf(all, w.GetCurrentWeatherData());
+            Check("the time stays locked through SetMorning (same frame)", Mathf.Abs(Mathf.DeltaAngle(timeNow, 90f)) < 1f, $"time {timeNow:F1}");
+            Check("the weather stays locked through the rolls (same frame)", weatherNow == pick, $"{weatherNow}");
+            Check("sleeping still starts a new day while the clock is locked", d.GetDayNum() == dayAtNoon + 1, $"day {dayAtNoon} -> {d.GetDayNum()}");
             yield return Frames(2);
-            Check("the time stays locked through SetMorning (no snap back needed)", Mathf.Abs(Mathf.DeltaAngle(d.GetTimeOfDay(), 90f)) < 1f, $"time {d.GetTimeOfDay():F1}");
-            Check("the weather stays locked through the rolls", Array.IndexOf(all, w.GetCurrentWeatherData()) == pick, $"{Array.IndexOf(all, w.GetCurrentWeatherData())}");
             yield return Wait(3f);
             Check("and still after 3 s", Mathf.Abs(Mathf.DeltaAngle(d.GetTimeOfDay(), 90f)) < 1f && Array.IndexOf(all, w.GetCurrentWeatherData()) == pick,
                 $"time {d.GetTimeOfDay():F1}, weather {Array.IndexOf(all, w.GetCurrentWeatherData())}");
@@ -396,6 +456,37 @@ namespace HostToolsSelfTest
             var mgr = HawkNetworkManager.DefaultInstance;
             Check("Host Tools' joins hold is gone after leaving", OurHandles(mgr) == 0, $"our handles {OurHandles(mgr)}");
             Check("so the next lobby won't start closed", Joinable(mgr), $"bJoinable {Joinable(mgr)}");
+        }
+
+        // ---------------------------------------------------------------- vanilla (D86)
+
+        // Hosting with the custom-game flag off must be the game's own: cap 4, no joins hold, every action refused.
+        private IEnumerator VanillaChecks(int slot)
+        {
+            Set("Dev", "TreatEveryHostAsCustom", false);
+            Set("World", "LockTime", true);   // a lock left on must not act in a vanilla game either
+            Info("hosting again with the custom-game flag off");
+            try { SaveGameManager.Instance.SetActiveSlot(s => UnitySingleton<GameInstance>.Instance.Play(true, LoadScene.WobblyIsland, WobblyNetworkFilter.Game), slot); }
+            catch (Exception e) { Check("hosting a vanilla game starts", false, e.ToString()); yield break; }
+            var o = new Outcome();
+            yield return Until(() => IslandLoaded && LocalPc(0) != null && LocalPc(0).GetPlayerCharacter() != null, 240f, o);
+            var hn = HawkNetworkManager.DefaultInstance;
+            Check("hosts a vanilla game online", o.Ok && hn != null && hn.IsServer() && !hn.IsOffline(), $"{o.Seconds:F0} s");
+            if (!o.Ok || hn == null || hn.IsOffline()) yield break;
+            try { hn.SetPublicType(HawkPublicType.FriendsOnly); } catch (Exception e) { Info("SetPublicType failed: " + e.Message); }
+            GuardStrangers(hn);
+            yield return Wait(5f);
+            Check("vanilla: the cap is the game's 4", hn.GetMaxPlayerCount() == 4, $"{hn.GetMaxPlayerCount()}");
+            Check("vanilla: no Host Tools joins hold", OurHandles(hn) == 0, $"our handles {OurHandles(hn)}");
+            var d = DayNightCycle.Instance;
+            Check("vanilla: a time lock left on doesn't stop the clock", d && d.GetSpeed() > 0f, d ? $"speed {d.GetSpeed()}" : "no clock");
+            yield return Answers("kick 1 test", "Host Button");
+            yield return Answers("announce hello", "Host Button");
+            Info("leaving the vanilla game");
+            try { WobblyNetworkManager.Instance?.Disconnect(); UnitySingleton<GameInstance>.Instance.Load(LoadScene.MainMenu); }
+            catch (Exception e) { Info("leave failed: " + e.Message); }
+            yield return Until(() => OnMainMenu, 120f, o);
+            Check("back on the main menu after the vanilla game", o.Ok, $"{o.Seconds:F0} s");
         }
 
         // ---------------------------------------------------------------- helpers

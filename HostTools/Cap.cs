@@ -25,10 +25,11 @@ namespace HostTools
             {
                 var pre = new HarmonyMethod(typeof(Cap), nameof(HostServerPrefix));
                 g.Harmony.Patch(g.Need(AccessTools.DeclaredMethod(typeof(WobblyNetworkManager), "HostServer"), "WobblyNetworkManager.HostServer"), prefix: pre);
-                // The Steam exe calls its own override, which doesn't call the base; the Crossplay exe has no such type.
+                // The Steam exe calls its own override, which doesn't call the base.
                 var steam = AccessTools.TypeByName("WobblyNetworkManagerSteam");
-                if (steam != null)
-                    g.Harmony.Patch(g.Need(AccessTools.DeclaredMethod(steam, "HostServer"), "WobblyNetworkManagerSteam.HostServer"), prefix: pre);
+                // The Crossplay exe has the type too, but without its own HostServer (the self-test's first run); only patch an override.
+                var steamHost = steam != null ? AccessTools.DeclaredMethod(steam, "HostServer") : null;
+                if (steamHost != null) g.Harmony.Patch(steamHost, prefix: pre);
             });
             if (!Patches.Active) HostToolsPlugin.L.LogWarning("Custom games keep the game's cap of 4: " + Patches.Error);
             Settings.MaxPlayers.SettingChanged += (s, e) => ModSafe.Run(plugin, "live cap", OnSettingChanged);

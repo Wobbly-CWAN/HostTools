@@ -59,10 +59,11 @@ namespace HostTools
             if (!BanStore.Add(id, name, actor, reason)) return Api.Result.AlreadyBanned;
             AuditLog.Write(actor, "ban", $"{name} {id}".Trim(), reason);
             Api.RaiseBanned(null, id, name, reason, actor);
-            // Someone with that ID may be playing right now.
-            foreach (var e in Roster.Read())
-                if (!e.OnHostMachine && e.Id.Known && e.Id.Key == id.Key && e.Connection != null && !Pending.Contains(e.Connection))
-                    Disconnect(e.Connection, null);
+            // Someone with that ID may be playing right now. Only in a custom game: the plain Host button stays vanilla (D86).
+            if (CustomSession.Active)
+                foreach (var e in Roster.Read())
+                    if (!e.OnHostMachine && e.Id.Known && e.Id.Key == id.Key && e.Connection != null && !Pending.Contains(e.Connection))
+                        Disconnect(e.Connection, null);
             return Api.Result.Done;
         }
 

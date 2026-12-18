@@ -131,6 +131,7 @@ namespace HostTools
             Patches = ModPatches.Group(plugin, "Phone box rule", g =>
             {
                 _readerBuffer = g.Field(typeof(HawkNetReader), "m_Buffer");
+                _actionInteract = g.Field(typeof(TelephoneBox), "actionInteract");
                 g.Need(AccessTools.Field(typeof(HawkNetBuffer), "bitPosition"), "HawkNetBuffer.bitPosition");
                 g.Harmony.Patch(g.Method(typeof(TelephoneBox), "ServerSpawnVehicle"), prefix: new HarmonyMethod(typeof(PhoneBoxRule), nameof(Prefix)));
             });
@@ -139,7 +140,9 @@ namespace HostTools
 
         internal static void Reset() => LastSpawn.Clear();
 
-        private static bool Prefix(HawkNetReader reader, HawkRPCInfo info)
+        private static System.Reflection.FieldInfo _actionInteract;   // TelephoneBox.actionInteract (protected)
+
+        private static bool Prefix(TelephoneBox __instance, HawkNetReader reader, HawkRPCInfo info)
         {
             try
             {
@@ -159,10 +162,14 @@ namespace HostTools
                 }
                 int wait = Settings.PhoneBoxCooldown.Value;
                 if (wait <= 0 || Staff.IsStaff(info.sender)) return true;
+                // The game's own checks (TelephoneBox.cs:126-134): a request it would drop doesn't start the wait.
+                var box = _actionInteract?.GetValue(__instance) as ActionEnterExitInteract;
+                if (box == null || box.GetDriverController() != pc || !pc.GetPlayerControllerEmployment()) return true;
                 float now = Time.realtimeSinceStartup;
                 if (LastSpawn.TryGetValue(netId, out var last) && now - last < wait)
                 {
                     Notices.ToMachine(info.sender, $"Phone box: wait {Mathf.CeilToInt(wait - (now - last))} s for the next vehicle.");
+                    box.RequestExit(pc);   // as the game does before spawning, so the player isn't left sitting in the box
                     return false;
                 }
                 LastSpawn[netId] = now;

@@ -46,11 +46,25 @@ namespace HostTools
         {
             _file = new BanFile();
             ByKey.Clear();
-            if (!File.Exists(FilePath)) return;
+            if (!File.Exists(FilePath))
+            {
+                // A save that crashed between its steps leaves the previous list as .bak (or the new one as .tmp).
+                foreach (var spare in new[] { FilePath + ".bak", FilePath + ".tmp" })
+                {
+                    if (!File.Exists(spare)) continue;
+                    try
+                    {
+                        File.Copy(spare, FilePath);
+                        HostToolsPlugin.L.LogWarning($"bans.json was missing; restored it from {Path.GetFileName(spare)}.");
+                        break;
+                    }
+                    catch (Exception e) { HostToolsPlugin.L.LogError($"bans.json is missing and {Path.GetFileName(spare)} couldn't be copied back: {e.Message}"); return; }
+                }
+                if (!File.Exists(FilePath)) return;
+            }
             try
             {
-                var f = JsonUtility.FromJson<BanFile>(File.ReadAllText(FilePath, Encoding.UTF8));
-                if (f?.bans == null) throw new InvalidDataException("no \"bans\" list");
+                var f = FromJson(File.ReadAllText(FilePath, Encoding.UTF8));
                 _file = f;
                 foreach (var b in f.bans.Where(b => b != null && !string.IsNullOrEmpty(b.id))) ByKey[b.Key] = b;
                 _file.bans = ByKey.Values.ToList();
@@ -93,22 +107,60 @@ namespace HostTools
             return b;
         }
 
+        // Hand-written (MiniJson): JsonUtility drops the list in a plugin loaded at run time.
+        internal static string ToJson(BanFile f)
+        {
+            var b = new StringBuilder();
+            b.Append("{\n  \"version\": ").Append(f.version.ToString(CultureInfo.InvariantCulture)).Append(",\n  \"bans\": [");
+            for (int i = 0; i < f.bans.Count; i++)
+            {
+                var r = f.bans[i];
+                b.Append(i == 0 ? "\n" : ",\n").Append("    {")
+                 .Append("\"platform\": ").Append(MiniJson.Quote(r.platform))
+                 .Append(", \"id\": ").Append(MiniJson.Quote(r.id))
+                 .Append(", \"name\": ").Append(MiniJson.Quote(r.name))
+                 .Append(", \"when\": ").Append(MiniJson.Quote(r.when))
+                 .Append(", \"by\": ").Append(MiniJson.Quote(r.by))
+                 .Append(", \"reason\": ").Append(MiniJson.Quote(r.reason))
+                 .Append('}');
+            }
+            b.Append(f.bans.Count > 0 ? "\n  ]\n}\n" : "]\n}\n");
+            return b.ToString();
+        }
+
+        internal static BanFile FromJson(string text)
+        {
+            if (!(MiniJson.Parse(text) is Dictionary<string, object> root)) throw new InvalidDataException("not a JSON object");
+            if (!root.TryGetValue("bans", out var list) || !(list is List<object> items)) throw new InvalidDataException("no \"bans\" list");
+            var f = new BanFile();
+            if (root.TryGetValue("version", out var v) && v is double d) f.version = (int)d;
+            foreach (var o in items)
+            {
+                if (!(o is Dictionary<string, object> e)) throw new InvalidDataException("a ban that isn't an object");
+                string S(string k) => e.TryGetValue(k, out var x) && x is string str ? str : "";
+                f.bans.Add(new BanRecord { platform = S("platform"), id = S("id"), name = S("name"), when = S("when"), by = S("by"), reason = S("reason") });
+            }
+            return f;
+        }
+
+        // Written to .tmp and flushed to disk, then swapped in with File.Replace (the old file becomes .bak), so a crash leaves
+        // either the old or the new file, never none. Load falls back to .bak, then .tmp, when bans.json is missing.
         private static void Save()
         {
             try
             {
                 Directory.CreateDirectory(AuditLog.Folder);
-                string tmp = FilePath + ".tmp";
-                File.WriteAllText(tmp, JsonUtility.ToJson(_file, true), Encoding.UTF8);
-                if (File.Exists(FilePath))
+                string tmp = FilePath + ".tmp", bak = FilePath + ".bak";
+                var bytes = new UTF8Encoding(false).GetBytes(ToJson(_file));
+                using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
                 {
-                    string bak = FilePath + ".bak";
-                    if (File.Exists(bak)) File.Delete(bak);
-                    File.Move(FilePath, bak);
+                    fs.Write(bytes, 0, bytes.Length);
+                    fs.Flush(true);
                 }
-                File.Move(tmp, FilePath);
+                if (File.Exists(FilePath)) File.Replace(tmp, FilePath, bak);
+                else File.Move(tmp, FilePath);
             }
-            catch (Exception e) { HostToolsPlugin.L.LogError("Saving bans.json failed: " + e.Message); }
+            catch (Exception e) { HostToolsPlugin.L.LogError("Saving bans.json failed; the change holds until the game closes, then is lost: " + e.Message); }
         }
     }
 }
