@@ -20,8 +20,11 @@ namespace HostTools
         {
             _plugin = plugin;
             Add("players", "players: lists the players grouped by PC, each PC with its platform and ID, the host's PC marked, guests marked (host of a custom game)", Players);
-            Add("kick", "kick <player> [reason] [--say <message>] [--pc]: kicks that player (a split-screen guest leaves alone; --pc kicks their whole PC; a PC's first player always takes the PC); --say shows the message first", c => KickOrBan(c, false));
-            Add("ban", "ban <player> [reason] [--say <message>]: bans a player's PC by its platform ID and kicks it", c => KickOrBan(c, true));
+            // Two commands, not a --pc flag: the console takes at most 4 arguments (the library's limit), and
+            // "kick <player> <reason> --pc --say <message>" is 5 (two-PC run, 2026-12-18).
+            Add("kick", "kick <player> [reason] [--say <message>]: kicks that player; a split-screen guest leaves alone, a PC's first player takes their whole PC; --say shows the message to that PC first", c => KickOrBan(c, false, false));
+            Add("kickpc", "kickpc <player> [reason] [--say <message>]: kicks the player's whole PC (everyone playing on it); --say shows the message to that PC first", c => KickOrBan(c, false, true));
+            Add("ban", "ban <player> [reason] [--say <message>]: bans a player's PC by its platform ID and kicks it", c => KickOrBan(c, true, true));
             Add("unban", "unban <id or number from bans>: lifts a ban", Unban);
             Add("bans", "bans: lists the bans, newest first", BansList);
             Add("announce", "announce <text>: a banner on every PC now (no text: the configured announcement)", Announce);
@@ -84,10 +87,11 @@ namespace HostTools
             message = say ? string.Join(" ", m) : null;
         }
 
-        private static void KickOrBan(ConsoleCall c, bool ban)
+        private static void KickOrBan(ConsoleCall c, bool ban, bool pcCommand)
         {
             if (!Host(c)) return;
             SplitKickArgs(c.Args, out var who, out var reason, out var message, out var wholePc);
+            wholePc |= pcCommand;
             var e = Roster.Find(who, out var why);
             if (e == null) { c.Error(why); return; }
             string when = string.IsNullOrWhiteSpace(message) ? "now" : $"in {Moderation.MessageSeconds:0} s, after the message";

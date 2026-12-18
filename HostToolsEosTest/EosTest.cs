@@ -6,7 +6,7 @@
 // until <game folder>/hosttools-done.txt reaches it.
 //
 // In order: the roster (the client's PC has an Epic ID, a ProductUserId that isn't the host's), a private banner to the
-// client's PC that the host never shows, kick --pc with a message and the rejoin, ban with a message, the next join refused at
+// client's PC that the host never shows, kickpc with a message and the rejoin, ban with a message, the next join refused at
 // authentication, unban and the rejoin. Then the done file, 20 s, leave.
 //
 // Stranger guard: the first remote connection is "the client" (its Epic ID); every other remote connection is disconnected at
@@ -107,7 +107,7 @@ namespace HostToolsEosTest
                 {
                     yield return Guard("roster", RosterChecks(), 120f);
                     yield return Guard("a private banner to the client's PC", PrivateBanner(), 60f);
-                    yield return Guard("kick --pc with a message, then the rejoin", KickCase(), _rejoinWait.Value + 200f);
+                    yield return Guard("kickpc with a message, then the rejoin", KickCase(), _rejoinWait.Value + 200f);
                     if (ClientPc() != null) yield return Guard("ban with a message, the refused join, unban, the rejoin", BanCase(), 3f * _rejoinWait.Value + 200f);
                     else Check("the client is in for the ban case", false, "it didn't come back after the kick");
                 }
@@ -359,12 +359,12 @@ namespace HostToolsEosTest
             const string reason = "eostest kick reason", msg = "Host Tools test: please step out for a moment";
             int ev = _events.Count, from = ConsoleCount;
             var mark = DateTime.UtcNow.AddSeconds(-1);
-            Cmd($"kick {first.Number} --pc \"{reason}\" --say \"{msg}\"");
+            Cmd($"kickpc {first.Number} \"{reason}\" --say \"{msg}\"");
             float kickAt = Now;
             var gone = new Outcome();
             yield return Until(ClientGone, 30f, gone);
             string said = Said(from);
-            Check("console 'kick <client> --pc reason --say message' names the whole PC and the delay", said.Contains("whole PC") && said.Contains("after the message"), Cut(said, 300));
+            Check("console 'kickpc <client> reason --say message' names the whole PC and the delay", said.Contains("whole PC") && said.Contains("after the message"), Cut(said, 300));
             Check("the client leaves 3.5 to 12 s after the kick (the message goes first)", gone.Ok && gone.Seconds >= 3.5f && gone.Seconds <= 12f,
                 gone.Ok ? $"{gone.Seconds:F1} s" : "still connected after 30 s");
             Check("the host doesn't show the kick message", BannerAt(msg, kickAt - 1f) < 0f, BannersSince(kickAt - 1f));

@@ -201,7 +201,7 @@ namespace HostToolsNetTest
             yield return ReadPlayers(rows);
             var row = rows.FirstOrDefault(r => r.Guest > 0 && r.Name == name);
             if (row == null) { Check($"console 'players' lists the guest {name}", false, Lines(rows)); yield break; }
-            const string reason = "nettest guest reason", msg = "Host Tools test: guest, please step out";
+            const string reason = "nettest guest reason", msg = "Host Tools test: guest please step out";
             int ev = _events.Count, from = Console.Count;
             var mark = DateTime.UtcNow.AddSeconds(-1);
             float kickAt = Now;
@@ -245,13 +245,13 @@ namespace HostToolsNetTest
                 WhileWaiting = () =>
                 {
                     if (sent < 0f) sent = Now;
-                    if (kickAt < 0f && Now - sent >= 2f) { kickAt = Now; Cmd($"kick {first.Number} \"{reason}\" --pc --say \"{msg}\""); }
+                    if (kickAt < 0f && Now - sent >= 2f) { kickAt = Now; Cmd($"kickpc {first.Number} \"{reason}\" --say \"{msg}\""); }
                     if (kickAt >= 0f && goneAt < 0f && RemotePlayer == null) goneAt = Now;
                 },
             };
             yield return Step("kicked", call);
             string said = Said(from);
-            Check("console 'kick <client's player 1> reason --pc --say message' names the whole PC and who leaves", said.Contains("whole PC") && said.Contains("after the message"), Cut(said, 300));
+            Check("console 'kickpc <client's player 1> reason --say message' names the whole PC and who leaves", said.Contains("whole PC") && said.Contains("after the message"), Cut(said, 300));
             Check("the client's PC leaves about 4 s after the kick, not at once (the message goes first)",
                 kickAt > 0f && goneAt > 0f && goneAt - kickAt >= 3.5f && goneAt - kickAt <= 12f, goneAt > 0f ? $"{goneAt - kickAt:F1} s" : "never left");
             Check("the host doesn't show the message: it goes to that PC only", BannerAt(msg, 0f) < 0f, BannersSince(kickAt > 0f ? kickAt - 1f : 0f));

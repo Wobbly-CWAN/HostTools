@@ -300,7 +300,7 @@ namespace HostToolsSelfTest
             yield return Answers("bans", "bans");
             yield return Answers($"config {ModGuid}", "Server.MaxPlayers", "Dev.TreatEveryHostAsCustom", "Rules.TravelStaffOnly", "World.LockTime", "Announce.Message");
             yield return Answers("kick 1", "your PC");          // the host's own player is refused
-            yield return Answers("kick 1 --pc", "your PC");
+            yield return Answers("kickpc 1", "your PC");
             yield return Answers("kick nobody-here", "No player");
             yield return Answers("lock", "lock time");          // usage and the weather list
             var mod = Net.LocalPlayers.FirstOrDefault();

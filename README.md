@@ -44,7 +44,8 @@ Open the console with F6. Commands work for the host's first player in a custom 
 | Command | What it does |
 |---|---|
 | `players` | Lists the players grouped by PC: a header per PC with its platform and ID, `[host's PC]` and the player count, then the numbered players with guests marked |
-| `kick <player> [reason] [--say <message>] [--pc]` | Kicks that player: a split-screen guest leaves alone, with `--pc` their whole PC leaves, and a PC's first player always takes the PC. The reply lists who leaves. With `--say` the message shows on their PC first and the kick follows 4 s later. `<player>` is the number from `players`, or a name |
+| `kick <player> [reason] [--say <message>]` | Kicks that player: a split-screen guest leaves alone, and a PC's first player takes their whole PC. |
+| `kickpc <player> [reason] [--say <message>]` | Kicks the player's whole PC, everyone playing on it. The reply lists who leaves. With `--say` the message shows on their PC first and the kick follows 4 s later. `<player>` is the number from `players`, or a name |
 | `ban <player> [reason] [--say <message>]` | Bans that PC's platform ID, then kicks it |
 | `unban <id>` | Lifts a ban, by ID or by the number from `bans` |
 | `bans` | Lists the bans |
@@ -52,7 +53,7 @@ Open the console with F6. Commands work for the host's first player in a custom 
 | `lock time [hour]`, `lock weather [name or number]` | Holds the time (0-24) or the weather. No value: what it is now. `lock` alone lists the weather names |
 | `unlock time`, `unlock weather` | Lets it move again. Same as `lock time off`. If another mod already has `unlock` (Cheats Menu does), use `lock ... off` |
 
-Examples: `kick 3 "griefing cars" --say "Please stop crashing into people"` (only player 3 if they're a guest), `kick 3 griefing --pc` (their whole PC).
+Examples: `kick 3 "griefing cars" --say "Please stop crashing into people"` (only player 3 if they're a guest), `kickpc 3 griefing` (their whole PC). The console takes at most four arguments and drops commas, even inside quotes, so write messages without commas for now.
 
 Every setting is also reachable with the toolkit's `config` command, for example `config cwan.hosttools Server.MaxPlayers 12` or `config cwan.hosttools Announce.Message "Server restarts at 9"`.
 
