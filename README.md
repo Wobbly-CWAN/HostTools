@@ -101,6 +101,31 @@ HostToolsSelfTest/run.sh steam    # Wobbly Life.exe
 
 It builds both projects, deploys the toolkit, the test kit, Host Tools and the test to the laptop's test copy, runs the game until the `RESULT` line, and puts the copy back. The test's own build needs `-p:WobblyLifeDir=<a game copy with Wobbly Life_EOS_Data>`; the toolkit and kit DLLs default to `local-feed/`.
 
+### Two-PC test
+
+`HostToolsNetTest/` is the same idea between two PCs, on the testing kit's network mode over direct IP (Steam exe): the host runs Host Tools and the test, the client runs the test only, so it stays a vanilla client as far as Host Tools goes. The host drives Host Tools through its console and Server menu; the client does what a player does and reads its own screen. In order:
+
+1. Cap 8; the client joins with 3 split-screen guests (5 players). Close joins (Server menu; the console has no command for it), and the console's `config ... Server.MaxPlayers 5` closing the full lobby; both open again.
+2. `players`: all 5, guests marked, one DirectIp ID (the client's address) for the client's 4 players.
+3. "Drop this guest" in the Server menu takes one remote guest, the rest stay, and the guest can join again. Then `kick <client's player 1> reason --say message`: the client shows the message, leaves about 4 s later, sees "kicked", and rejoins; the host doesn't show the message; the reason is in the audit log.
+4. Phone box: the client enters the nearest one and asks for a vehicle twice (the box's own request). The first spawns; the second, within `Rules.PhoneBoxCooldown`, gets the wait banner, lets the player out and spawns nothing.
+5. `Rules.TravelStaffOnly`: the client's trip to Space gets the game's decline within 5 s and Host Tools' banner, and it stays on the island.
+6. `ban ... --say message`: message, disconnect, the rejoin refused at authentication, `unban`, and the client joins again; bans.json holds the ban in between.
+
+It backs up and restores bans.json and audit.log and puts back every setting it changes. Build, then run from the ModdingToolkit repo with its `tools/selftest/twopc.sh` (the host copy needs Steam running; the laptop is the client):
+
+```
+dotnet build HostToolsNetTest/HostToolsNetTest.csproj -c Release -p:WobblyLifeDir=<a game 1.2 copy>
+T=<repo>/HostToolsNetTest/bin/Release/net472/HostToolsNetTest.dll
+HOST_DLL=$T CLIENT_DLL=$T HOST_GUID=cwan.hosttools.nettest CLIENT_GUID=cwan.hosttools.nettest \
+HOST_TK=<toolkit dll> CLIENT_TK=<toolkit dll> HOST_KIT=<kit dll> CLIENT_KIT=<kit dll> \
+HOST_PLUGINS="HostTools=<repo>/HostTools/bin/Release/net472/HostTools.dll" \
+HOST_GUEST_CFG='cwan.hosttools|[Dev]\nTreatEveryHostAsCustom = true' TIMEOUT=4200 \
+  tools/selftest/twopc.sh hosttools-net
+```
+
+`HOST_CFG='[NetTest]\nOnly = 1,2\n'` runs some cases; later cases expect the earlier ones' state.
+
 ## License
 
 LGPL-3.0, see `LICENSE`.
