@@ -126,6 +126,16 @@ HOST_GUEST_CFG='cwan.hosttools|[Dev]\nTreatEveryHostAsCustom = true' TIMEOUT=420
 
 `HOST_CFG='[NetTest]\nOnly = 1,2\n'` runs some cases; later cases expect the earlier ones' state.
 
+### Cross-platform test
+
+`HostToolsEosTest/` is the host side of a test with a client on another platform (the Game Pass build), over the Crossplay exe's EOS transport. It hosts friends-only as a custom game, writes the session's invite code to `<game folder>/hosttools-invite.txt`, and waits up to 20 minutes for a remote player. The client is driven by its own plugin outside this repo: it joins with the code and rejoins by itself after each disconnect until `<game folder>/hosttools-done.txt` reaches it. The checks: the roster (an Epic ID that isn't the host's), a banner to the client's PC only, `kick --pc` with a message and the rejoin, `ban` with a message, the next join refused at authentication, `unban` and the rejoin. Any second remote connection is disconnected at once, and joins stay closed while no rejoin is expected. It backs up and restores the same files and settings as the other tests.
+
+```
+dotnet build HostToolsEosTest/HostToolsEosTest.csproj -c Release -p:WobblyLifeDir=<a game 1.2 copy with Wobbly Life_EOS_Data>
+```
+
+Run it with the toolkit's `tools/selftest/run.sh cwan.hosttools.eostest <dll> "Wobbly Life_EOS.exe"` (Host Tools in `PLUGINS`, a long `TIMEOUT`), with something that carries the two files to the client's PC.
+
 ## License
 
 LGPL-3.0, see `LICENSE`.

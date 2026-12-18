@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Cross-platform test for Host Tools: the host (this test, Crossplay exe) and a remote client on another platform that joins
+       by invite code (the Game Pass build on the laptop, driven by its own plugin). Never released.
+       Build: dotnet build HostToolsEosTest -c Release -p:WobblyLifeDir=<a game 1.2 copy with Wobbly Life_EOS_Data>
+       (build HostTools first; the toolkit and the test kit default to the linked local-feed/, see the README). -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>HostToolsEosTest</AssemblyName>
+    <RootNamespace>HostToolsEosTest</RootNamespace>
+    <Product>HostToolsEosTest</Product>
+    <Version>0.0.1</Version>
+    <Nullable>disable</Nullable>
+    <NoWarn>$(NoWarn);BepInEx001</NoWarn>
+    <!-- The Crossplay exe's game files, read only and NOT publicized: a private game member is a compile error here, so
+         everything private (and every EOS type) goes through reflection and nothing fails at JIT time in game. -->
+    <GameManaged>$(WobblyLifeDir)/Wobbly Life_EOS_Data/Managed</GameManaged>
+    <ToolkitDll Condition="'$(ToolkitDll)' == ''">$(MSBuildThisFileDirectory)../local-feed/ModdingToolkit-41af374-game.dll</ToolkitDll>
+    <KitDll Condition="'$(KitDll)' == ''">$(MSBuildThisFileDirectory)../local-feed/ModdingToolkit.Testing-41af374.dll</KitDll>
+    <HostToolsDll Condition="'$(HostToolsDll)' == ''">$(MSBuildThisFileDirectory)../HostTools/bin/Release/net472/HostTools.dll</HostToolsDll>
+  </PropertyGroup>
+
+  <Target Name="NeedGameDir" BeforeTargets="ResolveAssemblyReferences" Condition="'$(WobblyLifeDir)' == ''">
+    <Error Text="Pass -p:WobblyLifeDir=&lt;game copy&gt; (a game 1.2 copy with Wobbly Life_EOS_Data)." />
+  </Target>
+
+  <ItemGroup>
+    <PackageReference Include="BepInEx.Core" Version="5.4.21" />
+    <PackageReference Include="UnityEngine.Modules" Version="2022.3.62" IncludeAssets="compile" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="ModdingToolkit" HintPath="$(ToolkitDll)" Private="false" />
+    <Reference Include="ModdingToolkit.Testing" HintPath="$(KitDll)" Private="false" />
+    <Reference Include="HostTools" HintPath="$(HostToolsDll)" Private="false" />
+    <Reference Include="Game" HintPath="$(GameManaged)/Game.dll" Private="false" />
+    <Reference Include="Utils" HintPath="$(GameManaged)/Utils.dll" Private="false" />
+    <Reference Include="HawkNetworking" HintPath="$(GameManaged)/HawkNetworking.dll" Private="false" />
+    <Reference Include="IngameDebugConsole.Runtime" HintPath="$(GameManaged)/IngameDebugConsole.Runtime.dll" Private="false" />
+    <Reference Include="Unity.TextMeshPro" HintPath="$(GameManaged)/Unity.TextMeshPro.dll" Private="false" />
+    <Reference Include="UnityEngine.UI" HintPath="$(GameManaged)/UnityEngine.UI.dll" Private="false" />
+  </ItemGroup>
+</Project>
