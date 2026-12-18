@@ -13,8 +13,8 @@ case "${1:-eos}" in
   *) echo "usage: $0 [eos|steam]" >&2; exit 2 ;;
 esac
 feed="$repo/local-feed"
-tk="${TK:-$feed/ModdingToolkit-41af374-game.dll}"
-kit="${KIT:-$feed/ModdingToolkit.Testing-41af374.dll}"
+tk="${TK:-$feed/ModdingToolkit-f3f93c5-game.dll}"
+kit="${KIT:-$feed/ModdingToolkit.Testing-f3f93c5.dll}"
 dev_version=$(ls "$feed"/WobblyCWAN.ModdingToolkit.*.nupkg 2>/dev/null | sed -n 's/.*WobblyCWAN\.ModdingToolkit\.\(.*\)\.nupkg$/\1/p' | sort | tail -1)
 [ -n "$dev_version" ] || { echo "No toolkit package in $feed (link the local feed there, see the README)." >&2; exit 1; }
 : "${WINHOST:?set WINHOST in local.env}" "${GAME_REF_COPY:?set GAME_REF_COPY in local.env}" "${WIN_RUNNER:?set WIN_RUNNER in local.env}"
@@ -27,5 +27,4 @@ dev_version=$(ls "$feed"/WobblyCWAN.ModdingToolkit.*.nupkg 2>/dev/null | sed -n 
 cd "$(dirname "$WIN_RUNNER")"
 WINHOST="$WINHOST" TK="$tk" KIT="$kit" EXE="$exe" \
 PLUGINS="HostTools=$repo/HostTools/bin/Release/net472/HostTools.dll" \
-GUEST_CFG='cwan.hosttools|[Dev]\nTreatEveryHostAsCustom = true' \
   "$WIN_RUNNER" "$name" "$repo/HostToolsSelfTest/bin/Release/net472/HostToolsSelfTest.dll" cwan.hosttools.selftest 1500

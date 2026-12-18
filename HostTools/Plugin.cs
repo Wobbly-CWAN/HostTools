@@ -13,7 +13,7 @@ namespace HostTools
     /// vanilla (D86).
     /// </summary>
     [BepInPlugin(MyPluginInfo.PLUGIN_GUID, MyPluginInfo.PLUGIN_NAME, MyPluginInfo.PLUGIN_VERSION)]
-    [BepInDependency("cwan.moddingtoolkit", "0.4.6")]
+    [BepInDependency("cwan.moddingtoolkit", "0.4.7")]
     [ModNetwork(NetworkSide.Host)]
     [TestedGameVersions("1.2.0.0")]
     public sealed class HostToolsPlugin : ToolkitMod
@@ -42,16 +42,19 @@ namespace HostTools
             WorldLocks.Init(this);
 
             ServerMenu.Init(this);
+            ServerWindow.Init(this);
+            HostSetup.Init(this);
             Commands.Init(this);
             Session.Started += OnSessionStarted;
             Session.Ended += OnSessionEnded;
-            L.LogInfo($"Host Tools {MyPluginInfo.PLUGIN_VERSION} ready. Rules apply in custom sessions only"
+            L.LogInfo($"Host Tools {MyPluginInfo.PLUGIN_VERSION} ready. Rules apply in games started from Custom Game only"
                       + (Settings.TreatEveryHostAsCustom.Value ? " ([Dev] TreatEveryHostAsCustom is on: every online host counts as one)." : "."));
         }
 
         private void Update()
         {
             ModSafe.Run(this, "session watch", Session.Tick);
+            if (Settings.WindowKey.Value.IsDown() && Net.InSession) ModSafe.Run(this, "Server window key", ServerWindow.Toggle);
             if (Time.unscaledTime < _nextSlowTick) return;
             _nextSlowTick = Time.unscaledTime + 0.5f;
             if (!CustomSession.Active) return;
@@ -71,6 +74,8 @@ namespace HostTools
         private void OnSessionEnded()
         {
             ModSafe.Run(this, "release joins", Joins.Release);
+            ServerWindow.Close();
+            ServerMenu.ForgetDrafts();
             Moderation.ForgetPending();
             PhoneBoxRule.Reset();
             TravelRule.Reset();

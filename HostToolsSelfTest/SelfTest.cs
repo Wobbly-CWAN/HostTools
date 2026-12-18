@@ -1,6 +1,6 @@
 // HostToolsSelfTest: in-game self-test for Host Tools (cwan.hosttools), one PC, either exe. Never released.
-// It hosts a real online game, forced friends-only (bOnlyFriends before hosting, SetPublicType after), as the cap probe did, with
-// [Dev] TreatEveryHostAsCustom on so the game counts as custom, and checks the host side: the cap from the config, the live change,
+// It hosts a real online game from the toolkit's Custom Game window (its Host Tools section sets the cap and friends-only, Start,
+// then the game's own slot picker), forced friends-only (SetPublicType after too), and checks the host side: the Server window, the cap from the config, the live change,
 // close joins and its release after leaving, the ban store and the audit log, an announcement, the time and weather locks across a
 // forced SetMorning and weather roll, the Tab menu entry, and the console commands. Host Tools is driven as a user would: its
 // config, its console commands, its menu rows (KitProbe) and its public API; assertions read the game's own state.
@@ -32,7 +32,7 @@ namespace HostToolsSelfTest
     {
         public const string Guid = "cwan.hosttools.selftest";
         public const string ModGuid = "cwan.hosttools";
-        private const int TestCap = 12, LiveCap = 6;
+        private const int TestCap = 12, LiveCap = 6, Settings0Cap = 8;   // the window's slider moves the cap from 8 to TestCap
 
         protected override bool AutoPatch => false;
         protected override float WorldLimit => 900f;
@@ -67,14 +67,15 @@ namespace HostToolsSelfTest
             yield return Guard("ban store and audit log", StoreChecks());
             yield return Guard("console on the main menu", Answers("bans", "bans"));
 
-            // Host online, friends-only before hosting (the game's default lobby is public).
+            // Host online from the Custom Game window: its rows set the cap and friends-only (the game's default lobby is public).
             _opts = SaveGameManager.Instance.GetOptionsData();
             _wasFriendsOnly = _opts.bOnlyFriends;
-            _opts.bOnlyFriends = true;
+            _opts.bOnlyFriends = false;   // the window's checkbox turns it on
             int slot = SaveSlot.Value;
-            Info($"hosting save slot {slot} online, friends-only, as a custom game (cap {TestCap} from the config); exe {(IsCrossplay ? "Crossplay" : "Steam")}");
-            try { SaveGameManager.Instance.SetActiveSlot(s => UnitySingleton<GameInstance>.Instance.Play(true, LoadScene.WobblyIsland, WobblyNetworkFilter.Game), slot); }
-            catch (Exception e) { Check("hosting starts", false, e.ToString()); Finish(); yield break; }
+            Info($"hosting save slot {slot} online from the Custom Game window (cap {TestCap}, friends only); exe {(IsCrossplay ? "Crossplay" : "Steam")}");
+            var started = new Outcome();
+            yield return Guard("the Custom Game window", CustomGameWindow(slot, started));
+            if (!started.Ok) { _opts.bOnlyFriends = true; Finish(); yield break; }
             yield return Until(() => IslandLoaded && LocalPc(0) != null && LocalPc(0).GetPlayerCharacter() != null, 240f, o);
             var hn = HawkNetworkManager.DefaultInstance;
             Check("hosts online and the island loads", o.Ok && hn != null && hn.IsServer() && !hn.IsOffline(),
@@ -85,11 +86,15 @@ namespace HostToolsSelfTest
             yield return Wait(8f);
             yield return SkipDialogs();
             GuardStrangers(hn);
+            Check("the session is a custom one (ModHostSetup.IsCustomSession) with the picked slot",
+                ModHostSetup.IsCustomSession && ModHostSetup.Current != null && ModHostSetup.Current.Slot == slot, $"current slot {ModHostSetup.Current?.Slot}");
+            Check("the [Dev] switch is off: the window alone made it custom", !HostToolsSetting<bool>("Dev", "TreatEveryHostAsCustom"));
 
             yield return Guard("cap from the config", CapChecks(hn));
             yield return Guard("live cap change", LiveCapChecks(hn));
             yield return Guard("console commands", ConsoleChecks());
             yield return Guard("Tab menu and close joins", MenuChecks(hn));
+            yield return Guard("the Server window", WindowChecks());
             yield return Guard("announcement", AnnounceCheck());
             yield return Guard("time and weather locks", LockChecks());
             GuardStrangers(hn);
@@ -107,8 +112,8 @@ namespace HostToolsSelfTest
             Check("Host Tools is loaded", true, pi.Metadata.Version.ToString());
             _cfg = pi.Instance.Config;
             Check("Host Tools reports API version 1", HostTools.Api.ApiVersion == 1, HostTools.Api.ApiVersion.ToString());
-            Set("Dev", "TreatEveryHostAsCustom", true);
-            Set("Server", "MaxPlayers", TestCap);
+            Set("Dev", "TreatEveryHostAsCustom", false);
+            Set("Server", "MaxPlayers", Settings0Cap);
             Set("World", "LockTime", false);
             Set("World", "LockWeather", false);
             Set("Announce", "Repeat", false);
@@ -333,7 +338,7 @@ namespace HostToolsSelfTest
             Check("the Server entry opens", KitProbe.OpenEntry(p, "Server"));
             yield return Frames(3);
             var rows = Rows(p);
-            var want = new[] { "Max players", "Friends only", "Close joins", "Players", "Bans", "Announce", "World", "Rules", "Log" };
+            var want = new[] { "Open the Server window", "Max players", "Friends only", "Close joins", "Players", "Bans", "Announce", "World", "Rules", "Log" };
             Check("the Server page has its rows", want.All(rows.Contains), string.Join(", ", rows));
 
             Check("joinable before closing", hn.IsJoinable(), $"bJoinable {Joinable(hn)}");
@@ -359,6 +364,100 @@ namespace HostToolsSelfTest
             yield return Shot("server-menu-log");
             ModMenu.Close(p);
             yield return WaitFor(() => !ModMenu.IsOpen(p), 4f);
+        }
+
+        // ---------------------------------------------------------------- the Custom Game window and the Server window
+
+        /// <summary>
+        /// On the main menu: the World page's Custom Game button, Host Tools' section, its rows, Start, then the game's own slot
+        /// picker driven as a player would (the slot's button, then the character). <paramref name="started"/> is Ok once the
+        /// picker's last step ran (hosting is on its way).
+        /// </summary>
+        private IEnumerator CustomGameWindow(int slot, Outcome started)
+        {
+            Check("the toolkit's Custom Game window is available on this game", ModHostSetup.Available);
+            var wc = FindObjectsOfType<UIMainMenuWorldCanvas>(true).FirstOrDefault(c => c);
+            if (!wc || !ModHostSetup.Available) { Check("the World page is there", wc); yield break; }
+            wc.Show();
+            yield return Frames(3);
+            Check("the World page shows Custom Game (Host Tools added a section)", KitProbe.HostSetupButtonShown);
+            Check("the button opens the window", KitProbe.PressHostSetupButton());
+            yield return WaitFor(() => KitProbe.Window(null) != null, 5f);
+            yield return Frames(3);
+            var rows = KitProbe.Rows(null);
+            string all = string.Join(" | ", rows.Select(r => $"{r.Kind}:{r.Label}"));
+            Check("the window has Host Tools' section: header, Max players slider, Friends only checkbox, then Start",
+                rows.Any(r => r.Kind == "header" && r.Label == "Host Tools") && rows.Any(r => r.Kind == "slider" && r.Label == "Max players")
+                && rows.Any(r => r.Kind == "checkbox" && r.Label == "Friends only") && rows.Any(r => r.Kind == "button" && r.Label == "Start"), all);
+            KitProbe.Slide(null, "Max players", TestCap);
+            yield return Frames(6);
+            Check($"the Max players slider sets the config ({Settings0Cap} -> {TestCap})", HostToolsSetting<int>("Server", "MaxPlayers") == TestCap,
+                $"{HostToolsSetting<int>("Server", "MaxPlayers")}");
+            KitProbe.Press(null, "Friends only");
+            yield return Frames(3);
+            Check("the Friends only checkbox sets the game's own option", _opts.bOnlyFriends);
+            if (!_opts.bOnlyFriends) yield break;   // never host a public test lobby
+            yield return Shot("custom-game-window");
+            Check("custom: no custom session before Start", !ModHostSetup.IsCustomSession);
+
+            KitProbe.Press(null, "Start");
+            var picker = UnitySingleton<UISaveSystemCanvas>.Instance;
+            var load = picker ? picker.saveSystemLoad : null;
+            var o = new Outcome();
+            yield return Until(() => load && load.IsShowing() && load.buttons.Count > 0 && load.loadingCount <= 0, 20f, o);
+            Check("Start opens the game's save slot picker", o.Ok, $"{o.Seconds:F0} s");
+            if (!o.Ok) yield break;
+            var button = load.buttons.FirstOrDefault(b => b && b.saveSlot == slot && b.slotInfo != null);
+            Check($"the picker lists save slot {slot}", button != null, string.Join(", ", load.buttons.Where(b => b).Select(b => $"{b.saveSlot}{(b.slotInfo != null ? "" : " empty")}")));
+            if (button == null) yield break;
+            int character = button.slotInfo.lastSelectedPlayerSlot;
+            button.onPressed?.Invoke(slot, button.slotInfo);
+            var chooser = picker.playerSelector;
+            yield return Until(() => chooser && chooser.IsShowing(), 20f, o);
+            Check("picking the slot shows the character picker", o.Ok, $"{o.Seconds:F0} s");
+            if (!o.Ok) yield break;
+            yield return Frames(3);
+            chooser.OnPressed(Math.Max(0, character));
+            started.Ok = true;
+        }
+
+        private IEnumerator WindowChecks()
+        {
+            var p = Net.LocalPlayers.FirstOrDefault();
+            if (p == null) { Check("a local player", false); yield break; }
+            ModMenu.Open(p);
+            yield return WaitFor(() => ModMenu.IsOpen(p), 8f);
+            yield return Frames(3);
+            KitProbe.OpenEntry(p, "Server");
+            yield return Frames(3);
+            Check("the Server page's button opens the Server window", KitProbe.Press(p, "Open the Server window"));
+            yield return WaitFor(() => KitProbe.Window(p) != null, 5f);
+            yield return Frames(3);
+            var w = KitProbe.Window(p);
+            Check("a window titled Server is open in player 1's view", w != null && w.Active && w.Title == "Server" && w.Player == p, $"{w?.Title}");
+            if (w == null) { if (ModMenu.IsOpen(p)) ModMenu.Close(p); yield break; }
+            var rows = Rows(p);
+            Check("its first tab is Settings, with the quick settings", rows.Contains("Max players") && rows.Contains("Close joins") && !rows.Contains("Open the Server window"),
+                string.Join(", ", rows));
+            yield return Shot("server-window-settings");
+            KitProbe.ClickTab(p, 1);
+            yield return Frames(3);
+            string name = LocalPc(0) ? LocalPc(0).GetPlayerName() : "?";
+            Check("the Players tab lists the host", KitProbe.Tab(p) == 1 && Rows(p).Contains(name), $"tab {KitProbe.Tab(p)}: {string.Join(", ", Rows(p))}");
+            KitProbe.ClickTab(p, 3);
+            yield return Frames(3);
+            var ann = KitProbe.Rows(p).FirstOrDefault(r => r.Label == "Message");
+            Check("the Announce tab has a Message field", ann != null && ann.Kind == "input", ann == null ? string.Join(", ", Rows(p)) : ann.Kind);
+            string before = HostToolsSetting<string>("Announce", "Message");
+            string err = KitProbe.Type(p, "Message", "Host Tools test, with a comma");
+            Check("typing there sets the announcement, commas kept", err == null && HostToolsSetting<string>("Announce", "Message") == "Host Tools test, with a comma",
+                $"err {err}, '{HostToolsSetting<string>("Announce", "Message")}'");
+            Set("Announce", "Message", before);
+            yield return Shot("server-window-announce");
+            KitProbe.ClickClose(p);
+            yield return Frames(3);
+            Check("closing it ends the window", !w.Active && KitProbe.Window(p) == null, $"{w.How}");
+            if (ModMenu.IsOpen(p)) { ModMenu.Close(p); yield return WaitFor(() => !ModMenu.IsOpen(p), 4f); }
         }
 
         private static List<string> Rows(ModPlayer p) => KitProbe.Rows(p).Where(r => r.Kind != "back").Select(r => r.Label).ToList();

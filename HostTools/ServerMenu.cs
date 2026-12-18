@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using HawkNetworking;
 using ModdingToolkit;
@@ -5,10 +6,10 @@ using ModdingToolkit;
 namespace HostTools
 {
     /// <summary>
-    /// The "Server" entry in the Tab menu (D85, D86): quick settings, players, bans, announcements, world locks, rules and the log,
-    /// for the host's first player in a custom game. Toolkit 0.4.6 can't hide an entry from some players, so others get a page
-    /// that says who can use it. The rows only call the services; the 0.4.7 window and F8 will call the same ones.
-    /// Kick and ban here send no message (0.4.6 menus have no text field); the console's --say can.
+    /// The "Server" entry in the Tab menu (D85, D86) and the pages of the Server window (<see cref="ServerWindow"/>): quick
+    /// settings, players, bans, announcements, world locks, rules and the log, for the host's first player in a custom game.
+    /// The toolkit can't hide an entry from some players, so others get a page that says who can use it. The rows only call
+    /// the services, as the console does.
     /// </summary>
     internal static class ServerMenu
     {
@@ -38,6 +39,38 @@ namespace HostTools
                     : "Only the host's first player can change the server, in a custom online game.");
                 return;
             }
+            if (page.Window == null)
+                page.AddButton("Open the Server window", () => ServerWindow.Open(page.Player)).Help =
+                    $"Everything below in one window with tabs. {Settings.WindowKey.Value} opens it too.";
+            AddQuickSettings(page);
+            page.AddSubMenu("Players", BuildPlayers).Value = Session.PlayerCount().ToString();
+            page.AddSubMenu("Bans", BuildBans).Value = BanStore.All.Count.ToString();
+            page.AddSubMenu("Announce", BuildAnnounce);
+            page.AddSubMenu("World", BuildWorld);
+            page.AddSubMenu("Rules", BuildRules);
+            page.AddSubMenu("Log", p => p.AddTextView(LogText(30), 14));
+        }
+
+        /// <summary>The window's tabs: the Tab menu's pages, the quick settings first.</summary>
+        internal static IList<ModWindowTab> WindowTabs() => new List<ModWindowTab>
+        {
+            new ModWindowTab("Settings", BuildSettings),
+            new ModWindowTab("Players", BuildPlayers),
+            new ModWindowTab("Bans", BuildBans),
+            new ModWindowTab("Announce", BuildAnnounce),
+            new ModWindowTab("World", BuildWorld),
+            new ModWindowTab("Rules", BuildRules),
+            new ModWindowTab("Log", p => p.AddTextView(LogText(60), 18)),
+        };
+
+        private static void BuildSettings(MenuPage page)
+        {
+            if (!CanUse(page.Player)) { page.Info("Not hosting a custom game."); return; }
+            AddQuickSettings(page);
+        }
+
+        private static void AddQuickSettings(MenuPage page)
+        {
             int count = Session.PlayerCount(), cap = Cap.CurrentCap();
             page.Info($"{count} of {cap} players. Joins: {(Joins.GameSaysJoinable() ? "open" : "closed")}.");
 
@@ -48,13 +81,6 @@ namespace HostTools
             friends.Help = "The game's own option: only the host's friends find and join the lobby.";
             var close = page.AddToggle("Close joins", () => Joins.Closed, v => Joins.SetClosed(v, Actor(page)));
             close.Help = "Nobody new can join; everyone here stays. Opens again when this game ends.";
-
-            page.AddSubMenu("Players", BuildPlayers).Value = count.ToString();
-            page.AddSubMenu("Bans", BuildBans).Value = BanStore.All.Count.ToString();
-            page.AddSubMenu("Announce", BuildAnnounce);
-            page.AddSubMenu("World", BuildWorld);
-            page.AddSubMenu("Rules", BuildRules);
-            page.AddSubMenu("Log", p => p.AddTextView(LogText(30), 14));
         }
 
         // ---- players ----
@@ -94,20 +120,40 @@ namespace HostTools
             string name = e.Name;
             var pc = Moderation.Leaving(e, Api.KickScope.Pc, out _);
             string pcNames = Moderation.Names(pc);
+            var draft = Draft(netId);
+            var reason = page.AddInput("Reason", () => draft.Reason, v => draft.Reason = v,
+                new MenuInputOptions { Placeholder = "for the log", MaxLength = 120 });
+            reason.Help = "Goes in the audit log and to other mods. The player doesn't see it.";
+            var say = page.AddInput("Message to them", () => draft.Message, v => draft.Message = v,
+                new MenuInputOptions { Placeholder = "none: they just see \"kicked\"", MaxLength = 120 });
+            say.Help = "Shown on their screen for about 3 s, then they leave. Only their PC sees it.";
             if (e.IsGuest)
             {
-                var only = page.AddButton($"Kick (only {name})", () => Report(page, Moderation.Kick(Find(netId), Api.KickScope.Player, "", null, Actor(page)), "Kicked " + name + "."));
+                var only = page.AddButton($"Kick (only {name})", () => Report(page, Moderation.Kick(Find(netId), Api.KickScope.Player, draft.Reason, draft.Message, Actor(page)), "Kicked " + name + "."));
                 only.Confirm = $"Kick {name}? Only {name} leaves; the rest of that PC ({Moderation.Names(pc.Where(x => x.Player.NetworkId != netId))}) stays.";
                 only.Help = "Only this split-screen guest leaves; their PC can bring them back in.";
             }
-            var kick = page.AddButton($"Kick whole PC ({pcNames})", () => Report(page, Moderation.Kick(Find(netId), Api.KickScope.Pc, "", null, Actor(page)), "Kicked " + pcNames + "."));
+            var kick = page.AddButton($"Kick whole PC ({pcNames})", () => Report(page, Moderation.Kick(Find(netId), Api.KickScope.Pc, draft.Reason, draft.Message, Actor(page)), "Kicked " + pcNames + "."));
             kick.Confirm = $"Kick the whole PC? {pcNames} leave.";
             kick.Help = "They see the game's \"kicked\" and can join again." + (e.IsGuest ? "" : " A PC's first player can't leave alone.");
-            var ban = page.AddButton("Ban", () => Report(page, Moderation.Ban(Find(netId), "", null, Actor(page)), "Banned " + name + "."));
+            var ban = page.AddButton("Ban", () => Report(page, Moderation.Ban(Find(netId), draft.Reason, draft.Message, Actor(page)), "Banned " + name + "."));
             ban.Confirm = $"Ban {name}? The whole PC ({pcNames}) leaves and can't come back.";
             ban.Help = e.Id.Known ? $"Bans the {e.Id.Platform} ID of their PC, on this game's version (Steam or Crossplay) only." : "No platform ID: can't ban, only kick.";
             ban.Enabled = e.Id.Known;
         }
+
+        /// <summary>The reason and message typed on a player's page, kept while the page is rebuilt; dropped when the session ends.</summary>
+        internal sealed class KickDraft { internal string Reason = "", Message = ""; }
+
+        private static readonly Dictionary<uint, KickDraft> Drafts = new Dictionary<uint, KickDraft>();
+
+        private static KickDraft Draft(uint netId)
+        {
+            if (!Drafts.TryGetValue(netId, out var d)) Drafts[netId] = d = new KickDraft();
+            return d;
+        }
+
+        internal static void ForgetDrafts() => Drafts.Clear();
 
         private static PlayerEntry Find(uint netId) => Roster.Read().FirstOrDefault(x => x.Player.NetworkId == netId);
 
@@ -138,8 +184,8 @@ namespace HostTools
 
         private static void BuildAnnounce(MenuPage page)
         {
-            page.Info("Announcement:\n" + Settings.AnnounceMessage.Value
-                      + "\nChange the text with: config cwan.hosttools Announce.Message \"your text\"");
+            page.AddInput("Message", () => Settings.AnnounceMessage.Value, v => Settings.AnnounceMessage.Value = v,
+                new MenuInputOptions { MaxLength = 200, Placeholder = "the announcement" }).Help = "Shown as a banner on every PC, by Send now and by Repeat.";
             page.AddButton("Send now", () =>
             {
                 if (!Announcements.SendNow(Settings.AnnounceMessage.Value, Actor(page))) Say(page, "Nothing sent: no announcement text, or not in a custom game.");
@@ -208,6 +254,7 @@ namespace HostTools
             var opts = SaveGameManager.InstanceExists ? SaveGameManager.InstanceRaw.GetOptionsData() : null;
             if (opts == null || opts.bOnlyFriends == on) return;
             opts.bOnlyFriends = on;
+            if (!Session.IsOnlineHost) return;   // on the main menu the option is all there is; hosting applies it
             Session.Manager?.SetPublicType(on ? HawkPublicType.FriendsOnly : HawkPublicType.Public);
             AuditLog.Write(actor, on ? "friends only" : "public lobby", "", "");
         }

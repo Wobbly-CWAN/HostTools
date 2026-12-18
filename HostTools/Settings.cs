@@ -23,6 +23,7 @@ namespace HostTools
         internal static ConfigEntry<string> LockedWeather;
         /// <summary>Read by <see cref="CustomSession"/> only.</summary>
         internal static ConfigEntry<bool> TreatEveryHostAsCustom;
+        internal static ConfigEntry<KeyboardShortcut> WindowKey;
 
         internal static void Bind(ConfigFile c)
         {
@@ -51,8 +52,11 @@ namespace HostTools
             LockWeather = c.Bind("World", "LockWeather", false, "Hold the weather at LockedWeather (custom games, host only). Sleeping doesn't change it.");
             LockedWeather = c.Bind("World", "LockedWeather", "", "Name of the weather the lock holds, as the console's lock weather lists it. Empty: the weather when the lock was turned on.");
 
+            WindowKey = c.Bind("Keys", "ServerWindow", new KeyboardShortcut(UnityEngine.KeyCode.F8),
+                "Opens and closes the Server window (the host's first player, in a custom online game).");
+
             TreatEveryHostAsCustom = c.Bind("Dev", "TreatEveryHostAsCustom", false,
-                "Development only, until ModdingToolkit 0.4.7 brings the Custom Multiplayer Game window: treat every online game this PC hosts as a custom game.");
+                "Tests and development only: treat every online game this PC hosts as a custom game, as if it was started from the Custom Multiplayer Game window.");
         }
     }
 }

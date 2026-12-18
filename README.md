@@ -2,17 +2,23 @@
 
 Bigger online games for Wobbly Life, and tools for the host to run them. Only the host needs the mod: everyone else joins with the plain game.
 
-Needs [ModdingToolkit](https://github.com/Wobbly-CWAN/ModdingToolkit) 0.4.6 or later. Game 1.2, the Steam exe and the Crossplay exe.
+Needs [ModdingToolkit](https://github.com/Wobbly-CWAN/ModdingToolkit) 0.4.7 or later. Game 1.2, the Steam exe and the Crossplay exe.
 
 ## Custom games only
 
 Everything here applies only in a **custom game**: an online game started from the toolkit's "Custom Multiplayer Game" window. The game's own **Host** button stays vanilla, with its cap of 4 and none of these rules, so there's always a plain fallback and it's clear which kind of game is running.
 
-That window comes with ModdingToolkit 0.4.7. Until then, set `TreatEveryHostAsCustom = true` under `[Dev]` in `BepInEx/config/cwan.hosttools.cfg` to make every online game you host count as a custom one.
+## Starting a custom game
+
+On the main menu, open **World** and press **Custom Game** (next to Host). Host Tools' section has:
+- **Max players:** 2 to 16, split-screen players included. Players without mods can join.
+- **Friends only:** the game's own option.
+
+Press **Start**, pick a save slot and a character as with Host, and the game is hosted with these settings.
 
 ## In game
 
-Press Tab (R3 on a pad) and pick **Server**. Only the host's first player can use it.
+Press **F8** for the Server window (`Keys.ServerWindow` in the config), or press Tab (R3 on a pad), pick **Server**, then **Open the Server window**. The Tab menu's Server page has the same pages as the window's tabs. Only the host's first player can use them.
 
 | Row | What it does |
 |---|---|
@@ -20,9 +26,9 @@ Press Tab (R3 on a pad) and pick **Server**. Only the host's first player can us
 | Max players | 2 to 16, split-screen players included. Changes the running lobby. Lowering it below the player count closes joins and drops nobody |
 | Friends only | The game's own option, applied to the running lobby |
 | Close joins | Nobody new can join; everyone here stays. Opens again when the game ends |
-| Players | Grouped by PC (platform and ID, the host's PC marked, player count). One page per player: kick, ban. A split-screen guest gets "Kick (only name)" and "Kick whole PC (names)"; a PC's first player gets "Kick whole PC (names)" |
+| Players | Grouped by PC (platform and ID, the host's PC marked, player count). One page per player: a reason (for the log), a message to them (a banner on their screen before they leave), kick, ban. A split-screen guest gets "Kick (only name)" and "Kick whole PC (names)"; a PC's first player gets "Kick whole PC (names)" |
 | Bans | Newest first; pick one to unban |
-| Announce | Send the announcement now, or repeat it every few minutes |
+| Announce | The message, send it now, or repeat it every few minutes |
 | World | Lock the time, lock the weather |
 | Rules | Trips for staff only, the phone-box wait |
 | Log | The newest 30 actions |
@@ -78,11 +84,11 @@ dotnet build HostTools/HostTools.csproj -c Release
 
 The game's types come from the `WobblyLife.GameLibs` package (the Steam exe's). Anything private, and everything only the Crossplay exe has, is reached by reflection, so one DLL runs on both exes.
 
-**Toolkit dev builds.** Until ModdingToolkit 0.4.6 is on nuget.org, build against a dev package from a local folder. Link the folder as `local-feed` in the repo root (gitignored), then pass its version and `NuGet.dev.Config`, which adds that folder for the toolkit package only:
+**Toolkit dev builds.** Until ModdingToolkit 0.4.7 is on nuget.org, build against a dev package from a local folder. Link the folder as `local-feed` in the repo root (gitignored), then pass its version and `NuGet.dev.Config`, which adds that folder for the toolkit package only:
 
 ```
-ln -s <folder with WobblyCWAN.ModdingToolkit.0.4.6-dev.*.nupkg> local-feed
-dotnet build HostTools/HostTools.csproj -c Release -p:ToolkitVersion=0.4.6-dev.20261218105402 -p:RestoreConfigFile=$PWD/NuGet.dev.Config
+ln -s <folder with WobblyCWAN.ModdingToolkit.0.4.7-dev.*.nupkg> local-feed
+dotnet build HostTools/HostTools.csproj -c Release -p:ToolkitVersion=0.4.7-dev.20261218170504 -p:RestoreConfigFile=$PWD/NuGet.dev.Config
 ```
 
 `-p:RestoreAdditionalProjectSources` alone doesn't work here: the package source mapping in `NuGet.Config` sends every package to nuget.org (NU1102).
@@ -91,7 +97,7 @@ To build against a local install instead of the package: `-p:WobblyLifeDir="<gam
 
 ## Self-test
 
-`HostToolsSelfTest/` is an in-game test that is never released. On one PC it hosts a real online game, friends-only, with `[Dev] TreatEveryHostAsCustom` on, and checks: the cap from the config reaches the lobby (the Steam lobby, or the EOS session on the Crossplay exe), the live change, close joins and its release after leaving, the ban store and the audit log, an announcement banner, the time and weather locks through a forced `SetMorning` and weather rolls, the Server entry in the Tab menu, and the console commands.
+`HostToolsSelfTest/` is an in-game test that is never released. On one PC it hosts a real online game from the Custom Game window (Host Tools' section sets the cap and friends only, then the game's own slot and character pickers), and checks: the Server window (its tabs, the announcement field), the cap from the config reaches the lobby (the Steam lobby, or the EOS session on the Crossplay exe), the live change, close joins and its release after leaving, the ban store and the audit log, an announcement banner, the time and weather locks through a forced `SetMorning` and weather rolls, the Server entry in the Tab menu, and the console commands.
 
 Hosting online needs Steam running on the test PC. It runs on the Windows laptop through the toolkit's laptop runner: copy `local.env.example` to `local.env`, fill it in, then
 
