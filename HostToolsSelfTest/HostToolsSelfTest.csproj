@@ -13,8 +13,8 @@
     <NoWarn>$(NoWarn);BepInEx001</NoWarn>
     <!-- Game files to compile against (read only), the Crossplay exe's, so the EOS session checks compile; they only run there. -->
     <GameManaged>$(WobblyLifeDir)/Wobbly Life_EOS_Data/Managed</GameManaged>
-    <ToolkitDll Condition="'$(ToolkitDll)' == ''">$(MSBuildThisFileDirectory)../local-feed/ModdingToolkit-f3f93c5-game.dll</ToolkitDll>
-    <KitDll Condition="'$(KitDll)' == ''">$(MSBuildThisFileDirectory)../local-feed/ModdingToolkit.Testing-f3f93c5.dll</KitDll>
+    <ToolkitDll Condition="'$(ToolkitDll)' == ''">$(MSBuildThisFileDirectory)../local-feed/ModdingToolkit-ce80f52-game.dll</ToolkitDll>
+    <KitDll Condition="'$(KitDll)' == ''">$(MSBuildThisFileDirectory)../local-feed/ModdingToolkit.Testing-ce80f52.dll</KitDll>
     <HostToolsDll Condition="'$(HostToolsDll)' == ''">$(MSBuildThisFileDirectory)../HostTools/bin/Release/net472/HostTools.dll</HostToolsDll>
   </PropertyGroup>
 

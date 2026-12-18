@@ -88,7 +88,7 @@ The game's types come from the `WobblyLife.GameLibs` package (the Steam exe's). 
 
 ```
 ln -s <folder with WobblyCWAN.ModdingToolkit.0.4.7-dev.*.nupkg> local-feed
-dotnet build HostTools/HostTools.csproj -c Release -p:ToolkitVersion=0.4.7-dev.20261218170504 -p:RestoreConfigFile=$PWD/NuGet.dev.Config
+dotnet build HostTools/HostTools.csproj -c Release -p:ToolkitVersion=0.4.7-dev.20261218172953 -p:RestoreConfigFile=$PWD/NuGet.dev.Config
 ```
 
 `-p:RestoreAdditionalProjectSources` alone doesn't work here: the package source mapping in `NuGet.Config` sends every package to nuget.org (NU1102).
