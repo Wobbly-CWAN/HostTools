@@ -1,0 +1,16 @@
+bin/
+obj/
+*.user
+.vs/
+.idea/
+*.nupkg
+artifacts/
+
+# A link to (or copy of) the local NuGet feed with a toolkit dev build; see README "Build".
+local-feed
+
+# Machine settings and test output
+local.env
+runs/
+*.log
+*.out

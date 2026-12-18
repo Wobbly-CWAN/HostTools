@@ -1,0 +1,58 @@
+using BepInEx.Configuration;
+
+namespace HostTools
+{
+    /// <summary>
+    /// The host's settings (BepInEx/config/cwan.hosttools.cfg), last used values, changed live by the Server menu and the
+    /// console's <c>config cwan.hosttools &lt;Section.Key&gt; &lt;value&gt;</c> (D45).
+    /// </summary>
+    internal static class Settings
+    {
+        internal const int MinPlayers = 2, MaxPlayersLimit = 16, DefaultPlayers = 8;
+
+        internal static ConfigEntry<int> MaxPlayers;
+        internal static ConfigEntry<string> AnnounceMessage;
+        internal static ConfigEntry<bool> AnnounceRepeat;
+        internal static ConfigEntry<int> AnnounceMinutes;
+        internal static ConfigEntry<bool> TravelStaffOnly;
+        internal static ConfigEntry<string> TravelRefusedText;
+        internal static ConfigEntry<int> PhoneBoxCooldown;
+        internal static ConfigEntry<bool> LockTime;
+        internal static ConfigEntry<float> LockedHour;
+        internal static ConfigEntry<bool> LockWeather;
+        internal static ConfigEntry<string> LockedWeather;
+        /// <summary>Read by <see cref="CustomSession"/> only.</summary>
+        internal static ConfigEntry<bool> TreatEveryHostAsCustom;
+
+        internal static void Bind(ConfigFile c)
+        {
+            MaxPlayers = c.Bind("Server", "MaxPlayers", DefaultPlayers, new ConfigDescription(
+                "Players in a custom online game, split-screen players included. Changes the lobby live while hosting; lowering it below the "
+                + "player count closes joins and drops nobody. The arcade stays at the game's 4.",
+                new AcceptableValueRange<int>(MinPlayers, MaxPlayersLimit)));
+
+            AnnounceMessage = c.Bind("Announce", "Message", "Welcome! Be kind to each other.",
+                "The announcement: shown as a banner on every machine by \"send now\" and by the repeat.");
+            AnnounceRepeat = c.Bind("Announce", "Repeat", false, "Send the announcement every RepeatMinutes while hosting a custom game.");
+            AnnounceMinutes = c.Bind("Announce", "RepeatMinutes", 15, new ConfigDescription("Minutes between repeated announcements.",
+                new AcceptableValueRange<int>(1, 240)));
+
+            TravelStaffOnly = c.Bind("Rules", "TravelStaffOnly", false,
+                "Only staff (for now the host's own players) can start a trip to Space or the Arcade, or back. Other players' requests are declined.");
+            TravelRefusedText = c.Bind("Rules", "TravelRefusedText", "Space and the Arcade are for staff on this server.",
+                "Banner shown on the machine of a player whose trip was declined (the game's own prompt can only say \"had an error\").");
+            PhoneBoxCooldown = c.Bind("Rules", "PhoneBoxCooldown", 30, new ConfigDescription(
+                "Seconds a player waits between vehicles from a phone box (0: no wait). The host's own players don't wait.",
+                new AcceptableValueRange<int>(0, 600)));
+
+            LockTime = c.Bind("World", "LockTime", false, "Hold the time of day at LockedHour (custom games, host only). Sleeping doesn't move it.");
+            LockedHour = c.Bind("World", "LockedHour", 12f, new ConfigDescription("Hour the time lock holds (0-24; 6 is sunrise, 12 noon).",
+                new AcceptableValueRange<float>(0f, 24f)));
+            LockWeather = c.Bind("World", "LockWeather", false, "Hold the weather at LockedWeather (custom games, host only). Sleeping doesn't change it.");
+            LockedWeather = c.Bind("World", "LockedWeather", "", "Name of the weather the lock holds, as the console's lock weather lists it. Empty: the weather when the lock was turned on.");
+
+            TreatEveryHostAsCustom = c.Bind("Dev", "TreatEveryHostAsCustom", false,
+                "Development only, until ModdingToolkit 0.4.7 brings the Custom Multiplayer Game window: treat every online game this PC hosts as a custom game.");
+        }
+    }
+}

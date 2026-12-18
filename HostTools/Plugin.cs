@@ -1,0 +1,92 @@
+using System;
+using System.Collections;
+using BepInEx;
+using BepInEx.Logging;
+using ModdingToolkit;
+using UnityEngine;
+
+namespace HostTools
+{
+    /// <summary>
+    /// Host Tools: bigger online lobbies and host admin, with unmodded players joining freely. Host side only. Every rule and
+    /// action applies only in a session started as a custom game (<see cref="CustomSession"/>); the game's own Host button stays
+    /// vanilla (D86).
+    /// </summary>
+    [BepInPlugin(MyPluginInfo.PLUGIN_GUID, MyPluginInfo.PLUGIN_NAME, MyPluginInfo.PLUGIN_VERSION)]
+    [BepInDependency("cwan.moddingtoolkit", "0.4.6")]
+    [ModNetwork(NetworkSide.Host)]
+    [TestedGameVersions("1.2.0.0")]
+    public sealed class HostToolsPlugin : ToolkitMod
+    {
+        internal static HostToolsPlugin Instance { get; private set; }
+        internal static ManualLogSource L { get; private set; }
+
+        // Each feature patches in its own group, so a game update that renames one target turns off only that feature.
+        protected override bool AutoPatch => false;
+
+        private float _nextSlowTick;
+
+        private void Awake()
+        {
+            Instance = this;
+            L = Logger;
+            Settings.Bind(Config);
+            GameRefs.Init();
+            AuditLog.Init();
+            BanStore.Init();
+
+            Cap.Init(this);
+            Bans.Init(this);
+            TravelRule.Init(this);
+            PhoneBoxRule.Init(this);
+            WorldLocks.Init(this);
+
+            ServerMenu.Init(this);
+            Commands.Init(this);
+            Session.Started += OnSessionStarted;
+            Session.Ended += OnSessionEnded;
+            L.LogInfo($"Host Tools {MyPluginInfo.PLUGIN_VERSION} ready. Rules apply in custom sessions only"
+                      + (Settings.TreatEveryHostAsCustom.Value ? " ([Dev] TreatEveryHostAsCustom is on: every online host counts as one)." : "."));
+        }
+
+        private void Update()
+        {
+            ModSafe.Run(this, "session watch", Session.Tick);
+            if (Time.unscaledTime < _nextSlowTick) return;
+            _nextSlowTick = Time.unscaledTime + 0.5f;
+            if (!CustomSession.Active) return;
+            ModSafe.Run(this, "joins", Joins.Recompute);
+            ModSafe.Run(this, "world locks", WorldLocks.Enforce);
+            ModSafe.Run(this, "announcements", Announcements.Tick);
+        }
+
+        private void OnSessionStarted()
+        {
+            if (!CustomSession.Active) return;
+            L.LogInfo($"Custom session started: max players {Cap.CurrentCap()}.");
+            AuditLog.Write("host", "session start", "", $"max players {Cap.CurrentCap()}");
+            Announcements.Restart();
+        }
+
+        private void OnSessionEnded()
+        {
+            ModSafe.Run(this, "release joins", Joins.Release);
+            Moderation.ForgetPending();
+            PhoneBoxRule.Reset();
+            TravelRule.Reset();
+        }
+
+        /// <summary>Runs <paramref name="action"/> after <paramref name="seconds"/> of real time, on the main thread, guarded.</summary>
+        internal static void After(float seconds, string what, Action action)
+        {
+            if (Instance == null) return;
+            Instance.StartCoroutine(Instance.AfterRoutine(seconds, what, action));
+        }
+
+        private IEnumerator AfterRoutine(float seconds, string what, Action action)
+        {
+            yield return new WaitForSecondsRealtime(seconds);
+            ModSafe.Run(this, what, action);
+        }
+    }
+}

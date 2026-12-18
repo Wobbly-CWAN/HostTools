@@ -1,0 +1,174 @@
+using System;
+using System.Collections.Generic;
+using HarmonyLib;
+using HawkNetworking;
+using ModdingToolkit;
+using UnityEngine;
+
+namespace HostTools
+{
+    /// <summary>Who counts as staff. For now the host's own machine (its split-screen players included); the staff list is 1.1.</summary>
+    internal static class Staff
+    {
+        internal static bool IsStaff(HawkConnection c) => c == null || c.Me || c.IsHost;
+    }
+
+    /// <summary>
+    /// Refuses bans at authentication: a prefix on <c>ConnectAuthentication.ServerVerifyChallengeResponse</c> (both exes)
+    /// disconnects a banned ID with reason 0 and skips <c>authUser</c>, so the game never accepts them and no character spawns.
+    /// The client sees "kicked" (game run 2); a refused machine can't be told why, since it isn't in a world yet.
+    /// </summary>
+    internal static class Bans
+    {
+        internal static PatchGroup Patches;
+        private static readonly Dictionary<string, float> LastRefusalLogged = new Dictionary<string, float>();
+
+        internal static void Init(HostToolsPlugin plugin)
+        {
+            Patches = ModPatches.Group(plugin, "Bans", g =>
+                g.Harmony.Patch(g.Method("ConnectAuthentication", "ServerVerifyChallengeResponse"), prefix: new HarmonyMethod(typeof(Bans), nameof(AuthPrefix))));
+            if (!Patches.Active) HostToolsPlugin.L.LogWarning("Bans aren't enforced on this game version: " + Patches.Error);
+        }
+
+        private static bool AuthPrefix(HawkNetworkManager networkManager, HawkConnection player)
+        {
+            try
+            {
+                if (!CustomSession.Active || player == null || player.Me) return true;
+                var id = PlatformIds.Of(player);
+                var ban = BanStore.Find(id);
+                if (ban == null) return true;
+                networkManager.DisconnectPlayer(player, 0);
+                // One audit line per ID a minute, so a client retrying in a loop doesn't fill the log.
+                if (!LastRefusalLogged.TryGetValue(id.Key, out var t) || Time.realtimeSinceStartup - t > 60f)
+                {
+                    LastRefusalLogged[id.Key] = Time.realtimeSinceStartup;
+                    AuditLog.Write("host", "refused banned", $"{ban.name} {id}".Trim(), ban.reason);
+                }
+                return false;
+            }
+            catch (Exception e) { ModSafe.Report(HostToolsPlugin.Instance, "ban check", e); return true; }
+        }
+    }
+
+    /// <summary>
+    /// Trips between worlds (Space, the Arcade, and back) for staff only, when <see cref="Settings.TravelStaffOnly"/> is on. Any
+    /// player can ask, after the game's own Yes/No; the host's <c>WobblySceneTransition.ServerRequestTransition</c> then asks
+    /// everyone. A refused request gets the same Declined reply as the game's busy branch (<c>WobblySceneTransition.cs:402-414</c>),
+    /// which replaces the requester's waiting prompt (game run 2), plus a banner on their machine with
+    /// <see cref="Settings.TravelRefusedText"/>, since the game's own text there can only say "had an error".
+    /// </summary>
+    internal static class TravelRule
+    {
+        internal static PatchGroup Patches;
+        private static System.Reflection.FieldInfo _reasonCache, _replyRpc;
+        private static readonly Dictionary<HawkConnection, float> LastBanner = new Dictionary<HawkConnection, float>();
+
+        internal static void Init(HostToolsPlugin plugin)
+        {
+            Patches = ModPatches.Group(plugin, "Travel rule", g =>
+            {
+                var t = typeof(WobblySceneTransition);
+                _reasonCache = g.Field(t, "ReasonCache");
+                _replyRpc = g.Field(t, "RPC_CLIENT_REQUEST_TRANSITION");
+                g.Harmony.Patch(g.Method(t, "ServerRequestTransition"), prefix: new HarmonyMethod(typeof(TravelRule), nameof(Prefix)));
+            });
+            if (!Patches.Active) HostToolsPlugin.L.LogWarning("The travel rule is off on this game version: " + Patches.Error);
+        }
+
+        internal static void Reset() => LastBanner.Clear();
+
+        private static bool Prefix(WobblySceneTransition __instance, HawkNetReader reader, HawkRPCInfo info)
+        {
+            bool refusing = false;
+            try
+            {
+                if (!CustomSession.Active || !Settings.TravelStaffOnly.Value || Staff.IsStaff(info.sender)) return true;
+                // Refused: from here the original never runs, so reading the request is ours.
+                refusing = true;
+                var pc = UnitySingleton<GameInstance>.Instance.GetPlayerControllerByNetworkID(reader.ReadUInt32());
+                if (pc == null || pc.networkObject == null || pc.networkObject.GetOwner() != info.sender) return false;   // the game ignores these too
+                var reason = (WobblySceneTransitionReason)_reasonCache.GetValue(null);
+                reason.reasonType = WobblySceneTransitionReasonType.Error;
+                reason.result = WobblySceneTransitionResultType.Declined;
+                var err = UnitySingleton<PersistentContentManager>.Instance.GetErrorData();
+                if (err != null)
+                {
+                    reason.reason_MyPrompt.localizedString = err.sceneRequirement_MyPrompt_Error;
+                    reason.reason_TheirPrompt.localizedString = err.sceneRequirement_TheirPrompt_Error;
+                }
+                byte rpc = (byte)_replyRpc.GetValue(__instance);
+                __instance.networkObject.SendRPC(rpc, info.sender, pc.networkObject.GetNetworkID(), reason.SerializeNonAlloc());
+                if (!LastBanner.TryGetValue(info.sender, out var t) || Time.realtimeSinceStartup - t > 10f)
+                {
+                    LastBanner[info.sender] = Time.realtimeSinceStartup;
+                    Notices.ToMachine(info.sender, Settings.TravelRefusedText.Value);
+                    AuditLog.Write("host", "trip declined", $"{pc.GetPlayerName()} {PlatformIds.Of(info.sender)}", "travel is for staff");
+                }
+                return false;
+            }
+            catch (Exception e)
+            {
+                ModSafe.Report(HostToolsPlugin.Instance, "travel rule", e);
+                return !refusing;   // a half-read request would be misread by the original
+            }
+        }
+    }
+
+    /// <summary>
+    /// The phone box (<c>TelephoneBox.ServerSpawnVehicle</c>): the game checks the named player is the box's driver, but not that
+    /// the sender owns that player, and it deletes vehicles within 5 m of the spawn point. HostTools adds the owner check (only a
+    /// modded client could send someone else's player) and a per-player wait between vehicles, which is what stops vanilla spam.
+    /// </summary>
+    internal static class PhoneBoxRule
+    {
+        internal static PatchGroup Patches;
+        private static System.Reflection.FieldInfo _readerBuffer;
+        private static readonly Dictionary<uint, float> LastSpawn = new Dictionary<uint, float>();
+
+        internal static void Init(HostToolsPlugin plugin)
+        {
+            Patches = ModPatches.Group(plugin, "Phone box rule", g =>
+            {
+                _readerBuffer = g.Field(typeof(HawkNetReader), "m_Buffer");
+                g.Need(AccessTools.Field(typeof(HawkNetBuffer), "bitPosition"), "HawkNetBuffer.bitPosition");
+                g.Harmony.Patch(g.Method(typeof(TelephoneBox), "ServerSpawnVehicle"), prefix: new HarmonyMethod(typeof(PhoneBoxRule), nameof(Prefix)));
+            });
+            if (!Patches.Active) HostToolsPlugin.L.LogWarning("The phone box rule is off on this game version: " + Patches.Error);
+        }
+
+        internal static void Reset() => LastSpawn.Clear();
+
+        private static bool Prefix(HawkNetReader reader, HawkRPCInfo info)
+        {
+            try
+            {
+                if (!CustomSession.Active) return true;
+                // Peek at the player's network ID and put the read position back: the original reads the request itself.
+                var buffer = (HawkNetBuffer)_readerBuffer.GetValue(reader);
+                int pos = buffer.bitPosition;
+                uint netId;
+                try { netId = reader.ReadUInt32(); }
+                finally { buffer.bitPosition = pos; }
+                var pc = UnitySingleton<GameInstance>.Instance.GetPlayerControllerByNetworkID(netId);
+                if (pc == null || pc.networkObject == null) return true;   // the original returns at once
+                if (pc.networkObject.GetOwner() != info.sender)
+                {
+                    AuditLog.Write("host", "phone box refused", PlatformIds.Of(info.sender).ToString(), "asked for a vehicle for another machine's player " + pc.GetPlayerName());
+                    return false;
+                }
+                int wait = Settings.PhoneBoxCooldown.Value;
+                if (wait <= 0 || Staff.IsStaff(info.sender)) return true;
+                float now = Time.realtimeSinceStartup;
+                if (LastSpawn.TryGetValue(netId, out var last) && now - last < wait)
+                {
+                    Notices.ToMachine(info.sender, $"Phone box: wait {Mathf.CeilToInt(wait - (now - last))} s for the next vehicle.");
+                    return false;
+                }
+                LastSpawn[netId] = now;
+                return true;
+            }
+            catch (Exception e) { ModSafe.Report(HostToolsPlugin.Instance, "phone box rule", e); return true; }
+        }
+    }
+}

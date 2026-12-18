@@ -1,0 +1,16 @@
+# Changelog
+
+## 0.1.0 (unreleased)
+
+Needs ModdingToolkit 0.4.6. Game 1.2, both exes (Steam and Crossplay).
+- Custom games only: every rule and action applies in an online game started as a custom game. The game's own Host button stays vanilla. Until ModdingToolkit 0.4.7 brings the "Custom Multiplayer Game" window, `[Dev] TreatEveryHostAsCustom` makes every online game this PC hosts count as one.
+- Max players 2 to 16 (default 8), split-screen players included. It changes the running lobby too; lowering it below the player count closes joins and drops nobody. The arcade keeps the game's 4.
+- Close joins, friends only, and the player count, on a "Server" entry in the Tab menu (the host's first player).
+- Players list with each PC's platform ID (Steam ID, Epic ID on the Crossplay exe, IP address on direct IP). Kick and ban act on a whole PC; one remote split-screen guest can be dropped on its own.
+- Kick and ban take a reason (audit log) and a message (a banner on that PC only, then the kick 4 s later; the console's `--say`). Bans live in `BepInEx/config/HostTools/bans.json` and are refused when the player tries to join again.
+- Announcements: send now, or repeat every N minutes.
+- Rules: trips to Space and the Arcade for staff only (the host's own players for now), with a banner telling the refused player why; a phone box can't spawn a vehicle for another PC's player, and each player waits between vehicles.
+- Time and weather locks that hold through sleeping.
+- Audit log in `BepInEx/config/HostTools/audit.log`, rotated at 1 MB, and on the Log page.
+- Console commands: `players`, `kick`, `ban`, `unban`, `bans`, `announce`, `lock`, `unlock`. Settings through `config cwan.hosttools`.
+- `HostTools.Api` (version 1) for other mods: kick, ban, unban, ban checks, the audit log, and kick and ban events.

@@ -1,0 +1,448 @@
+// HostToolsSelfTest: in-game self-test for Host Tools (cwan.hosttools), one PC, either exe. Never released.
+// It hosts a real online game, forced friends-only (bOnlyFriends before hosting, SetPublicType after), as the cap probe did, with
+// [Dev] TreatEveryHostAsCustom on so the game counts as custom, and checks the host side: the cap from the config, the live change,
+// close joins and its release after leaving, the ban store and the audit log, an announcement, the time and weather locks across a
+// forced SetMorning and weather roll, the Tab menu entry, and the console commands. Host Tools is driven as a user would: its
+// config, its console commands, its menu rows (KitProbe) and its public API; assertions read the game's own state.
+// Auto mode: from the main menu it hosts save slot SaveSlot, runs everything, logs PASS/FAIL and RESULT, puts the settings back, quits.
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using BepInEx;
+using BepInEx.Bootstrap;
+using BepInEx.Configuration;
+using HarmonyLib;
+using HawkNetworking;
+using IngameDebugConsole;
+using ModdingToolkit;
+using ModdingToolkit.Testing;
+using TMPro;
+using UnityEngine;
+
+namespace HostToolsSelfTest
+{
+    [BepInPlugin(Guid, "Host Tools SelfTest", "0.0.1")]
+    [BepInDependency("cwan.moddingtoolkit")]
+    [BepInDependency(ModGuid)]
+    public class SelfTest : SelfTestPlugin
+    {
+        public const string Guid = "cwan.hosttools.selftest";
+        public const string ModGuid = "cwan.hosttools";
+        private const int TestCap = 12, LiveCap = 6;
+
+        protected override bool AutoPatch => false;
+        protected override float WorldLimit => 900f;
+
+        private static readonly List<string> Console = new List<string>();
+        private static readonly List<string> NetLog = new List<string>();
+        private static readonly List<string> Errors = new List<string>();
+
+        private ConfigFile _cfg;
+        private readonly Dictionary<ConfigEntryBase, object> _saved = new Dictionary<ConfigEntryBase, object>();
+        private SaveOptionsData _opts;
+        private bool _wasFriendsOnly;
+        private readonly string _testId = "203.0.113." + UnityEngine.Random.Range(1, 254);   // TEST-NET-3: never a real player
+
+        protected override IEnumerator WorldChecks() { yield break; }   // Run does everything: hosting is part of the test
+
+        private static bool IsCrossplay => AccessTools.TypeByName("EOSSessionManager") != null;
+
+        // ---------------------------------------------------------------- run
+
+        protected override IEnumerator Run()
+        {
+            Application.logMessageReceived += OnLog;
+            yield return Wait(3f);
+            yield return CloseEarlyAccessNotice();
+            var o = new Outcome();
+            yield return Until(() => SaveGameManager.Instance != null && SaveGameManager.Instance.GetSaveInfoData() != null, 60f, o);
+            if (!o.Ok) { Check("the save list loads", false, "60 s"); Finish(); yield break; }
+            if (!Setup()) { Finish(); yield break; }
+
+            yield return Guard("ban store and audit log", StoreChecks());
+            yield return Guard("console on the main menu", Answers("bans", "bans"));
+
+            // Host online, friends-only before hosting (the game's default lobby is public).
+            _opts = SaveGameManager.Instance.GetOptionsData();
+            _wasFriendsOnly = _opts.bOnlyFriends;
+            _opts.bOnlyFriends = true;
+            int slot = SaveSlot.Value;
+            Info($"hosting save slot {slot} online, friends-only, as a custom game (cap {TestCap} from the config); exe {(IsCrossplay ? "Crossplay" : "Steam")}");
+            try { SaveGameManager.Instance.SetActiveSlot(s => UnitySingleton<GameInstance>.Instance.Play(true, LoadScene.WobblyIsland, WobblyNetworkFilter.Game), slot); }
+            catch (Exception e) { Check("hosting starts", false, e.ToString()); Finish(); yield break; }
+            yield return Until(() => IslandLoaded && LocalPc(0) != null && LocalPc(0).GetPlayerCharacter() != null, 240f, o);
+            var hn = HawkNetworkManager.DefaultInstance;
+            Check("hosts online and the island loads", o.Ok && hn != null && hn.IsServer() && !hn.IsOffline(),
+                $"{o.Seconds:F0} s; manager {hn?.GetType().Name}; server {hn?.IsServer()}; offline {hn?.IsOffline()}");
+            if (!o.Ok || hn == null || hn.IsOffline()) { Finish(); yield break; }
+            try { hn.SetPublicType(HawkPublicType.FriendsOnly); } catch (Exception e) { Info("SetPublicType failed: " + e.Message); }
+            yield return Until(() => DocksLoaded, 30f);
+            yield return Wait(8f);
+            yield return SkipDialogs();
+            GuardStrangers(hn);
+
+            yield return Guard("cap from the config", CapChecks(hn));
+            yield return Guard("live cap change", LiveCapChecks(hn));
+            yield return Guard("console commands", ConsoleChecks());
+            yield return Guard("Tab menu and close joins", MenuChecks(hn));
+            yield return Guard("announcement", AnnounceCheck());
+            yield return Guard("time and weather locks", LockChecks());
+            GuardStrangers(hn);
+            yield return Guard("leaving releases the joins hold", LeaveChecks(hn));
+
+            foreach (var l in Errors) Info("error during run: " + l);
+            Application.logMessageReceived -= OnLog;
+            Finish();
+        }
+
+        private bool Setup()
+        {
+            if (!Chainloader.PluginInfos.TryGetValue(ModGuid, out var pi) || pi.Instance == null) { Check("Host Tools is loaded", false); return false; }
+            Check("Host Tools is loaded", true, pi.Metadata.Version.ToString());
+            _cfg = pi.Instance.Config;
+            Check("Host Tools reports API version 1", HostTools.Api.ApiVersion == 1, HostTools.Api.ApiVersion.ToString());
+            Set("Dev", "TreatEveryHostAsCustom", true);
+            Set("Server", "MaxPlayers", TestCap);
+            Set("World", "LockTime", false);
+            Set("World", "LockWeather", false);
+            Set("Announce", "Repeat", false);
+            Set("Rules", "TravelStaffOnly", false);
+            foreach (var g in ModPatches.Of(pi.Instance)) Check($"patch group '{g.Name}' is on", g.Active, g.Error ?? "");
+            return true;
+        }
+
+        private void Set<T>(string section, string key, T value)
+        {
+            var e = _cfg[section, key] as ConfigEntry<T>;
+            if (e == null) { Check($"Host Tools has the setting {section}.{key}", false); return; }
+            if (!_saved.ContainsKey(e)) _saved[e] = e.Value;
+            e.Value = value;
+        }
+
+        protected override void Restore()
+        {
+            foreach (var kv in _saved) kv.Key.BoxedValue = kv.Value;
+            if (_opts != null) _opts.bOnlyFriends = _wasFriendsOnly;
+            try { HostTools.Api.Unban("DirectIp", _testId, "selftest"); } catch (Exception) { }
+        }
+
+        // ---------------------------------------------------------------- store
+
+        private IEnumerator StoreChecks()
+        {
+            string folder = Path.Combine(Paths.ConfigPath, "HostTools");
+            string bans = Path.Combine(folder, "bans.json"), audit = Path.Combine(folder, "audit.log");
+            var banned = new List<string>();
+            Action<HostTools.Api.PlayerActionArgs> onBan = a => banned.Add(a.Platform + ":" + a.Id);
+            HostTools.Api.PlayerBanned += onBan;
+            var r = HostTools.Api.Ban("DirectIp", _testId, "Self-test player", "self-test ban", "selftest");
+            HostTools.Api.PlayerBanned -= onBan;
+            Check("a ban by ID is taken", r == HostTools.Api.Result.Done, r.ToString());
+            Check("PlayerBanned fires", banned.Contains("DirectIp:" + _testId), string.Join(", ", banned));
+            Check("IsBanned says so", HostTools.Api.IsBanned("DirectIp", _testId));
+            string json = File.Exists(bans) ? File.ReadAllText(bans) : "";
+            Check("bans.json holds the ban", json.Contains(_testId) && json.Contains("self-test ban") && json.Contains("Self-test player"), $"{json.Length} chars");
+            Check("a second ban of the same ID is refused", HostTools.Api.Ban("DirectIp", _testId, "x", "again", "selftest") == HostTools.Api.Result.AlreadyBanned);
+            Check("an unknown platform is refused", HostTools.Api.Ban("Floppy", "1", "x", "x") == HostTools.Api.Result.NoPlatformId);
+            yield return Answers("bans", _testId);
+            Cmd("unban " + _testId);
+            yield return Frames(3);
+            Check("unban by ID lifts it", !HostTools.Api.IsBanned("DirectIp", _testId));
+            json = File.Exists(bans) ? File.ReadAllText(bans) : "";
+            Check("bans.json no longer holds it", !json.Contains(_testId));
+            Check("unbanning again says not banned", HostTools.Api.Unban("DirectIp", _testId) == HostTools.Api.Result.NotBanned);
+
+            HostTools.Api.Audit("selftest", "self-test entry", _testId, "audit check");
+            var newest = HostTools.Api.ReadAudit(5);
+            Check("ReadAudit returns the newest entry first", newest.Count > 0 && newest[0].Action == "self-test entry" && newest[0].Target == _testId,
+                string.Join(" | ", newest.Select(x => x.ToString())));
+            Check("the ban and the unban are in the audit log", HostTools.Api.ReadAudit(10).Any(x => x.Action == "ban" && x.Target.Contains(_testId))
+                && HostTools.Api.ReadAudit(10).Any(x => x.Action == "unban" && x.Target.Contains(_testId)));
+            string tail = File.Exists(audit) ? string.Join("\n", File.ReadAllLines(audit).Reverse().Take(6)) : "";
+            Check("audit.log has the lines, tab-separated", tail.Contains("self-test entry\t" + _testId + "\taudit check"), tail.Replace('\t', '|'));
+        }
+
+        // ---------------------------------------------------------------- cap
+
+        private IEnumerator CapChecks(HawkNetworkManager hn)
+        {
+            Check($"the cap from the config reaches GetMaxPlayerCount ({TestCap})", hn.GetMaxPlayerCount() == TestCap, $"{hn.GetMaxPlayerCount()}");
+            if (IsCrossplay) yield return EosSessionCheck("after hosting", TestCap);
+            else
+            {
+                SteamLobby(hn, out object max, out string pmc);
+                Check($"the Steam lobby holds {TestCap + 1} members", max is int m && m == TestCap + 1, $"MaxMembers {max}");
+                Check($"the Steam lobby says playermaxcount {TestCap}", pmc == TestCap.ToString(), $"'{pmc}'");
+            }
+        }
+
+        private IEnumerator LiveCapChecks(HawkNetworkManager hn)
+        {
+            int log = NetLog.Count;
+            Cmd($"config {ModGuid} Server.MaxPlayers {LiveCap}");
+            yield return Wait(4f);
+            Check($"config lowers the cap live to {LiveCap}", hn.GetMaxPlayerCount() == LiveCap, $"{hn.GetMaxPlayerCount()}");
+            if (IsCrossplay)
+            {
+                var upd = NetLog.Skip(log).Where(l => l.Contains("updated session") || l.Contains("Failed updating")).ToList();
+                Check("EOS accepted the session update", upd.Any(l => l.Contains("Succesfully updated")) && !upd.Any(l => l.Contains("Failed")), string.Join(" | ", upd));
+                yield return EosSessionCheck("after the live change", LiveCap);
+            }
+            else
+            {
+                SteamLobby(hn, out object max, out string pmc);
+                Check($"the Steam lobby follows: {LiveCap + 1} members, playermaxcount {LiveCap}", max is int m && m == LiveCap + 1 && pmc == LiveCap.ToString(), $"MaxMembers {max}, '{pmc}'");
+            }
+            Check("the change is in the audit log", HostTools.Api.ReadAudit(5).Any(x => x.Action == "max players" && x.Reason.EndsWith("-> " + LiveCap)));
+            Cmd($"config {ModGuid} Server.MaxPlayers {TestCap}");
+            yield return Wait(4f);
+            Check($"and raises it back to {TestCap}", hn.GetMaxPlayerCount() == TestCap, $"{hn.GetMaxPlayerCount()}");
+            Check("the lobby is joinable at 1 of " + TestCap, hn.IsJoinable(), $"bJoinable {Joinable(hn)}");
+        }
+
+        private IEnumerator EosSessionCheck(string when, int cap)
+        {
+            var box = new object[1]; bool done = false, ok = false;
+            try { StartEosLookup(box, r => { ok = r; done = true; }); }
+            catch (Exception e) { Check($"EOS ({when}): the invite-code lookup starts", false, e.ToString()); yield break; }
+            var o = new Outcome();
+            yield return Until(() => done, 30f, o);
+            Check($"EOS ({when}): the session advertises MaxPlayers {cap}", o.Ok && ok && box[0] is string s && s.Contains($"MaxPlayers {cap},"), box[0] as string ?? "no answer");
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void StartEosLookup(object[] box, Action<bool> done)
+        {
+            string code = EOSSessionManager.InviteCode;
+            var hn = HawkNetworkManager.DefaultInstance;
+            bool crossplay = !(AccessTools.Field(hn.GetType(), "CrossplayEnabled")?.GetValue(hn) is bool b) || b;
+            EOSSessionManager.FindSessionByInviteCode(code, crossplay, (sessions, success) =>
+            {
+                var s = sessions != null && sessions.Length > 0 ? sessions[0] : default;
+                box[0] = sessions == null || sessions.Length == 0 ? $"invite code '{code}': no session"
+                    : $"MaxPlayers {s.MaxPlayers}, CurrentPlayers {s.CurrentPlayers}, IsJoinable {s.IsJoinable}, IsFriendsOnly {s.IsFriendsOnly}";
+                done(success && sessions != null && sessions.Length > 0);
+            });
+        }
+
+        private static void SteamLobby(HawkNetworkManager hn, out object max, out string playerMax)
+        {
+            max = null; playerMax = null;
+            var f = FindField(hn.GetType(), "lobby");
+            if (f == null) { Info("no 'lobby' field on " + hn.GetType().Name); return; }
+            object lobby = f.GetValue(hn);
+            max = lobby.GetType().GetProperty("MaxMembers")?.GetValue(lobby);
+            playerMax = lobby.GetType().GetMethod("GetData", new[] { typeof(string) })?.Invoke(lobby, new object[] { "playermaxcount" }) as string;
+        }
+
+        // ---------------------------------------------------------------- console
+
+        private IEnumerator ConsoleChecks()
+        {
+            var me = LocalPc(0);
+            string name = me ? me.GetPlayerName() : "?";
+            yield return Answers("players", $"1 of {TestCap} players", name, "[host's PC]");
+            yield return Answers("bans", "bans");
+            yield return Answers($"config {ModGuid}", "Server.MaxPlayers", "Dev.TreatEveryHostAsCustom", "Rules.TravelStaffOnly", "World.LockTime", "Announce.Message");
+            yield return Answers("kick 1", "your PC");          // the host's own player is refused
+            yield return Answers("kick nobody-here", "No player");
+            yield return Answers("lock", "lock time");          // usage and the weather list
+            var mod = Net.LocalPlayers.FirstOrDefault();
+            Check("the API refuses to kick the host's own player", mod != null && HostTools.Api.Kick(mod, "test") == HostTools.Api.Result.OwnMachine);
+        }
+
+        /// <summary>Runs a console line and checks that what it printed contains every one of <paramref name="expect"/>.</summary>
+        private IEnumerator Answers(string line, params string[] expect)
+        {
+            int from = Console.Count;
+            Cmd(line);
+            yield return Frames(3);
+            string said = string.Join("\n", Console.Skip(from));
+            var missing = expect.Where(x => said.IndexOf(x, StringComparison.OrdinalIgnoreCase) < 0).ToList();
+            Check($"console '{line}' answers", said.Length > 0 && missing.Count == 0,
+                (missing.Count > 0 ? "missing: " + string.Join(", ", missing) + "; " : "") + Cut(said, 400));
+        }
+
+        // ---------------------------------------------------------------- Tab menu, close joins
+
+        private IEnumerator MenuChecks(HawkNetworkManager hn)
+        {
+            var p = Net.LocalPlayers.FirstOrDefault();
+            if (p == null) { Check("a local player", false); yield break; }
+            ModMenu.Open(p);
+            yield return WaitFor(() => ModMenu.IsOpen(p), 8f);
+            yield return new WaitForSecondsRealtime(1f);
+            var root = KitProbe.Labels(p);
+            Check("the Tab menu lists the Server entry", root.Contains("Server"), string.Join(", ", root));
+            Check("the Server entry opens", KitProbe.OpenEntry(p, "Server"));
+            yield return Frames(3);
+            var rows = Rows(p);
+            var want = new[] { "Max players", "Friends only", "Close joins", "Players", "Bans", "Announce", "World", "Rules", "Log" };
+            Check("the Server page has its rows", want.All(rows.Contains), string.Join(", ", rows));
+
+            Check("joinable before closing", hn.IsJoinable(), $"bJoinable {Joinable(hn)}");
+            KitProbe.Move(p, "Close joins", 1);
+            yield return Wait(1.5f);
+            Check("Close joins closes the lobby", !hn.IsJoinable() && OurHandles(hn) == 1, $"bJoinable {Joinable(hn)}, our handles {OurHandles(hn)}");
+            Check("closing is audited", HostTools.Api.ReadAudit(3).Any(x => x.Action == "close joins"));
+            KitProbe.Move(p, "Close joins", -1);
+            yield return Wait(1.5f);
+            Check("and opens it again", hn.IsJoinable() && OurHandles(hn) == 0, $"bJoinable {Joinable(hn)}, our handles {OurHandles(hn)}");
+
+            Check("the Players row opens its page", KitProbe.Press(p, "Players"));
+            yield return Frames(3);
+            var players = Rows(p);
+            string name = LocalPc(0) ? LocalPc(0).GetPlayerName() : "?";
+            Check("the Players page lists the host", players.Contains(name), string.Join(", ", players));
+            KitProbe.Back(p);
+            yield return Frames(3);
+            Check("the Log row opens its page", KitProbe.Press(p, "Log"));
+            yield return Frames(3);
+            string log = KitProbe.Rows(p).Where(r => r.Kind != "back").Select(r => r.Label).FirstOrDefault() ?? "";
+            Check("the Log page shows the newest entries", log.Contains("close joins") || log.Contains("open joins"), Cut(log, 300));
+            yield return Shot("server-menu-log");
+            ModMenu.Close(p);
+            yield return WaitFor(() => !ModMenu.IsOpen(p), 4f);
+        }
+
+        private static List<string> Rows(ModPlayer p) => KitProbe.Rows(p).Where(r => r.Kind != "back").Select(r => r.Label).ToList();
+
+        /// <summary>How many of Host Tools' handles are in the game's joinable set.</summary>
+        private static int OurHandles(HawkNetworkManager hn) =>
+            AccessTools.Field(typeof(HawkNetworkManager), "joinableLockHandles").GetValue(hn) is HashSet<object> set
+                ? set.Count(h => h != null && h.GetType().FullName == "HostTools.JoinHandle") : -1;
+
+        // ---------------------------------------------------------------- announcement
+
+        private IEnumerator AnnounceCheck()
+        {
+            yield return Until(() => !UnitySingleton<UINotificationCanvas>.Instance.IsPromptShowing(), 15f);
+            const string text = "Host Tools self-test announcement";
+            Cmd("announce " + text);
+            var o = new Outcome();
+            yield return Until(() => UnitySingleton<UINotificationCanvas>.Instance.IsPromptShowing(), 10f, o);
+            yield return Wait(0.5f);
+            string shown = PromptText();
+            if (o.Ok) yield return Shot("announcement");
+            Check("the announcement shows as the game's banner", o.Ok && shown == text, $"'{shown}'");
+            Check("and is audited", HostTools.Api.ReadAudit(3).Any(x => x.Action == "announce" && x.Reason == text));
+            yield return Until(() => !UnitySingleton<UINotificationCanvas>.Instance.IsPromptShowing(), 15f);
+        }
+
+        // ---------------------------------------------------------------- locks
+
+        private IEnumerator LockChecks()
+        {
+            var d = DayNightCycle.Instance;
+            var w = UnitySingleton<WeatherSystem>.Instance;
+            if (!d || !w) { Check("the island has a clock and weather", false); yield break; }
+            var all = w.GetAllWeatherData();
+            int start = Array.IndexOf(all, w.GetCurrentWeatherData());
+            int pick = all.Length > 1 ? (start + 1) % all.Length : 0;
+            Info($"weather {start} -> lock {pick} of {all.Length}; time {d.GetTimeOfDay():F1}");
+
+            Cmd("lock time 12");
+            Cmd("lock weather " + pick);
+            yield return Wait(2f);
+            Check("lock time 12 holds noon (90 degrees) and stops the clock", Mathf.Abs(Mathf.DeltaAngle(d.GetTimeOfDay(), 90f)) < 1f && d.GetSpeed() == 0f,
+                $"time {d.GetTimeOfDay():F1}, speed {d.GetSpeed()}");
+            Check($"lock weather {pick} sets it", Array.IndexOf(all, w.GetCurrentWeatherData()) == pick, $"{Array.IndexOf(all, w.GetCurrentWeatherData())}");
+
+            // What sleeping does (WorldManagerSleep): SetMorning, then a weather roll. Also the automatic change.
+            d.SetMorning();
+            for (int i = 0; i < 5; i++) w.NextRndWeatherType();
+            w.ServerSetWeatherByIndex(start == pick ? (pick + 1) % all.Length : start, true);
+            yield return Frames(2);
+            Check("the time stays locked through SetMorning (no snap back needed)", Mathf.Abs(Mathf.DeltaAngle(d.GetTimeOfDay(), 90f)) < 1f, $"time {d.GetTimeOfDay():F1}");
+            Check("the weather stays locked through the rolls", Array.IndexOf(all, w.GetCurrentWeatherData()) == pick, $"{Array.IndexOf(all, w.GetCurrentWeatherData())}");
+            yield return Wait(3f);
+            Check("and still after 3 s", Mathf.Abs(Mathf.DeltaAngle(d.GetTimeOfDay(), 90f)) < 1f && Array.IndexOf(all, w.GetCurrentWeatherData()) == pick,
+                $"time {d.GetTimeOfDay():F1}, weather {Array.IndexOf(all, w.GetCurrentWeatherData())}");
+
+            Cmd("lock time off");
+            Cmd("lock weather off");
+            yield return Wait(1.5f);
+            Check("unlocking lets the clock run again", d.GetSpeed() > 0f, $"speed {d.GetSpeed()}");
+            var before = Array.IndexOf(all, w.GetCurrentWeatherData());
+            w.ServerSetWeatherByIndex(start, true);
+            Check("and the weather change again", Array.IndexOf(all, w.GetCurrentWeatherData()) == start, $"{before} -> {Array.IndexOf(all, w.GetCurrentWeatherData())}");
+            Check("lock and unlock are audited", HostTools.Api.ReadAudit(6).Count(x => x.Action.StartsWith("lock ") || x.Action.StartsWith("unlock ")) >= 4);
+        }
+
+        // ---------------------------------------------------------------- leaving
+
+        private IEnumerator LeaveChecks(HawkNetworkManager hn)
+        {
+            var p = Net.LocalPlayers.FirstOrDefault();
+            ModMenu.Open(p);
+            yield return WaitFor(() => ModMenu.IsOpen(p), 8f);
+            KitProbe.OpenEntry(p, "Server");
+            yield return Frames(3);
+            KitProbe.Move(p, "Close joins", 1);
+            yield return Wait(1.5f);
+            ModMenu.Close(p);
+            Check("closed before leaving", OurHandles(hn) == 1 && !hn.IsJoinable(), $"our handles {OurHandles(hn)}");
+            Info("leaving to the main menu");
+            try { WobblyNetworkManager.Instance?.Disconnect(); UnitySingleton<GameInstance>.Instance.Load(LoadScene.MainMenu); }
+            catch (Exception e) { Info("leave failed: " + e.Message); }
+            var o = new Outcome();
+            yield return Until(() => OnMainMenu, 120f, o);
+            Check("back on the main menu", o.Ok, $"{o.Seconds:F0} s");
+            yield return Wait(5f);   // the session ends 3 s after the host left it
+            var mgr = HawkNetworkManager.DefaultInstance;
+            Check("Host Tools' joins hold is gone after leaving", OurHandles(mgr) == 0, $"our handles {OurHandles(mgr)}");
+            Check("so the next lobby won't start closed", Joinable(mgr), $"bJoinable {Joinable(mgr)}");
+        }
+
+        // ---------------------------------------------------------------- helpers
+
+        private static void OnLog(string msg, string trace, LogType type)
+        {
+            if (msg == null) return;
+            lock (Console) Console.Add(msg);
+            if (msg.Contains("EOSSessionManager") || msg.Contains("SteamP2P")) NetLog.Add($"[{type}] {msg}");
+            if ((type == LogType.Error || type == LogType.Exception) && Errors.Count < 40) Errors.Add($"[{type}] {msg}");
+        }
+
+        private static void Cmd(string line)
+        {
+            Info("> " + line);
+            try { DebugLogConsole.ExecuteCommand(line); }
+            catch (Exception e) { L.LogError("[selftest] command '" + line + "' threw " + e); }
+        }
+
+        private static void GuardStrangers(HawkNetworkManager hn)
+        {
+            foreach (var c in hn.GetPlayers().Where(c => c != null && !c.Me).ToList())
+            {
+                Info($"unexpected remote connection '{c.Name}': kicking");
+                try { WobblyNetworkManager.Instance.KickPlayer(c); } catch (Exception e) { Info("kick failed: " + e.Message); }
+            }
+        }
+
+        private static string PromptText()
+        {
+            var p = FindObjectsOfType<UINotificationPrompt>().FirstOrDefault(x => x.isActiveAndEnabled);
+            var t = p ? p.GetComponentInChildren<TMP_Text>(true) : null;
+            return t ? t.GetParsedText() : "?";
+        }
+
+        private static bool Joinable(HawkNetworkManager hn) => FindField(hn.GetType(), "bJoinable")?.GetValue(hn) is bool b && b;
+
+        private static FieldInfo FindField(Type t, string name)
+        {
+            for (; t != null; t = t.BaseType)
+            {
+                var f = t.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                if (f != null) return f;
+            }
+            return null;
+        }
+
+        private static string Cut(string s, int n) => s == null ? "" : s.Length <= n ? s.Replace('\n', '|') : s.Substring(0, n).Replace('\n', '|') + "...";
+    }
+}
