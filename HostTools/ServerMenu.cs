@@ -77,6 +77,11 @@ namespace HostTools
             var max = page.AddStepper("Max players", () => Settings.MaxPlayers.Value, v => Settings.MaxPlayers.Value = (int)v,
                 1f, Settings.MinPlayers, Settings.MaxPlayersLimit, "0");
             max.Help = "Changes the lobby now. Lowering it below the player count closes joins and drops nobody. Split-screen players count.";
+            page.AddInput("Lobby name", () => Settings.LobbyName.Value, v =>
+            {
+                Settings.LobbyName.Value = (v ?? "").Trim();
+                AuditLog.Write(Actor(page), "lobby name", "", Settings.LobbyName.Value.Length == 0 ? "(the host's name)" : Settings.LobbyName.Value);
+            }, HostSetup.NameOptions()).Help = "The name in the game's server browser. Empty: the host's name.";
             var friends = page.AddToggle("Friends only", () => FriendsOnly(), v => SetFriendsOnly(v, Actor(page)));
             friends.Help = "The game's own option: only the host's friends find and join the lobby.";
             var close = page.AddToggle("Close joins", () => Joins.Closed, v => Joins.SetClosed(v, Actor(page)));

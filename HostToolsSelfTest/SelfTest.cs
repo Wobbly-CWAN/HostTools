@@ -32,7 +32,8 @@ namespace HostToolsSelfTest
     {
         public const string Guid = "cwan.hosttools.selftest";
         public const string ModGuid = "cwan.hosttools";
-        private const int TestCap = 12, LiveCap = 6, Settings0Cap = 8;   // the window's slider moves the cap from 8 to TestCap
+        private const int TestCap = 12, LiveCap = 6, Settings0Cap = 8;
+        private const string TestLobby = "Host Tools test lobby";   // the window's slider moves the cap from 8 to TestCap
 
         protected override bool AutoPatch => false;
         protected override float WorldLimit => 900f;
@@ -91,6 +92,7 @@ namespace HostToolsSelfTest
             Check("the [Dev] switch is off: the window alone made it custom", !HostToolsSetting<bool>("Dev", "TreatEveryHostAsCustom"));
 
             yield return Guard("cap from the config", CapChecks(hn));
+            yield return Guard("lobby name", LobbyNameChecks(hn));
             yield return Guard("live cap change", LiveCapChecks(hn));
             yield return Guard("console commands", ConsoleChecks());
             yield return Guard("Tab menu and close joins", MenuChecks(hn));
@@ -114,6 +116,7 @@ namespace HostToolsSelfTest
             Check("Host Tools reports API version 1", HostTools.Api.ApiVersion == 1, HostTools.Api.ApiVersion.ToString());
             Set("Dev", "TreatEveryHostAsCustom", false);
             Set("Server", "MaxPlayers", Settings0Cap);
+            Set("Server", "LobbyName", "");
             Set("World", "LockTime", false);
             Set("World", "LockWeather", false);
             Set("Announce", "Repeat", false);
@@ -280,9 +283,34 @@ namespace HostToolsSelfTest
             {
                 var s = sessions != null && sessions.Length > 0 ? sessions[0] : default;
                 box[0] = sessions == null || sessions.Length == 0 ? $"invite code '{code}': no session"
-                    : $"MaxPlayers {s.MaxPlayers}, CurrentPlayers {s.CurrentPlayers}, IsJoinable {s.IsJoinable}, IsFriendsOnly {s.IsFriendsOnly}";
+                    : $"MaxPlayers {s.MaxPlayers}, CurrentPlayers {s.CurrentPlayers}, IsJoinable {s.IsJoinable}, IsFriendsOnly {s.IsFriendsOnly}, LobbyName '{s.LobbyName}'";
                 done(success && sessions != null && sessions.Length > 0);
             });
+        }
+
+        /// <summary>The name typed in the Custom Game window reaches the browser: the Steam lobby data, or the EOS session's SERVER_NAME.</summary>
+        private IEnumerator LobbyNameChecks(HawkNetworkManager hn)
+        {
+            if (IsCrossplay)
+            {
+                string seen = null;
+                for (int i = 0; i < 4 && (seen == null || !seen.Contains($"LobbyName '{TestLobby}'")); i++)
+                {
+                    if (i > 0) yield return Wait(5f);
+                    var box = new object[1]; bool done = false;
+                    try { StartEosLookup(box, r => done = true); } catch (Exception e) { seen = e.Message; break; }
+                    yield return Until(() => done, 30f);
+                    seen = box[0] as string;
+                }
+                Check($"EOS: the session's name in the browser is '{TestLobby}' (SERVER_NAME)", seen != null && seen.Contains($"LobbyName '{TestLobby}'"), seen ?? "no answer");
+            }
+            else
+            {
+                var f = FindField(hn.GetType(), "lobby");
+                object lobby = f?.GetValue(hn);
+                string name = lobby?.GetType().GetMethod("GetData", new[] { typeof(string) })?.Invoke(lobby, new object[] { "lobbyname" }) as string;
+                Check($"the Steam lobby's lobbyname is '{TestLobby}'", name == TestLobby, $"'{name}'");
+            }
         }
 
         private static void SteamLobby(HawkNetworkManager hn, out object max, out string playerMax)
@@ -393,6 +421,9 @@ namespace HostToolsSelfTest
             yield return Frames(6);
             Check($"the Max players slider sets the config ({Settings0Cap} -> {TestCap})", HostToolsSetting<int>("Server", "MaxPlayers") == TestCap,
                 $"{HostToolsSetting<int>("Server", "MaxPlayers")}");
+            string typed = KitProbe.Type(null, "Lobby name", TestLobby);
+            Check("the Lobby name field sets the config", typed == null && HostToolsSetting<string>("Server", "LobbyName") == TestLobby,
+                $"err {typed}, '{HostToolsSetting<string>("Server", "LobbyName")}'");
             KitProbe.Press(null, "Friends only");
             yield return Frames(3);
             Check("the Friends only checkbox sets the game's own option", _opts.bOnlyFriends);

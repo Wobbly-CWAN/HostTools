@@ -5,6 +5,7 @@
 Needs ModdingToolkit 0.4.7. Game 1.2, both exes (Steam and Crossplay).
 - Custom games only: every rule and action applies in an online game started from the toolkit's "Custom Multiplayer Game" window (Custom Game on the World page), whose Host Tools section sets max players and friends only. The game's own Host button stays vanilla. `[Dev] TreatEveryHostAsCustom` is for tests.
 - The Server window (F8, or from the Tab menu's Server page): settings, players, bans, announce, world, rules and log as tabs.
+- Lobby name: the name in the game's server browser (the Steam lobby's lobbyname, the Crossplay session's SERVER_NAME), set in the Custom Game window or while hosting.
 - Max players 2 to 16 (default 8), split-screen players included. It changes the running lobby too; lowering it below the player count closes joins and drops nobody. The arcade keeps the game's 4.
 - Close joins, friends only, and the player count, on a "Server" entry in the Tab menu (the host's first player).
 - Players list with each PC's platform ID (Steam ID, Epic ID on the Crossplay exe, IP address on direct IP). The list is grouped by PC (platform and ID, the host's PC marked, player count). Kick takes a scope, the host's choice: only a split-screen guest, or the whole PC (the first player of a PC always takes the PC). Ban acts on the whole PC.

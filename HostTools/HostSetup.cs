@@ -22,11 +22,20 @@ namespace HostTools
             if (!ModHostSetup.Available) HostToolsPlugin.L.LogWarning("The toolkit's Custom Multiplayer Game window is off on this game version, so custom games can't start.");
         }
 
+        internal static MenuInputOptions NameOptions() => new MenuInputOptions
+        {
+            MaxLength = LobbyName.MaxLength,
+            Placeholder = "your name",
+            Validate = v => v != null && v.Trim().Length > LobbyName.MaxLength ? $"At most {LobbyName.MaxLength} characters." : null,
+        };
+
         private static void Build(MenuPage page)
         {
             var max = page.AddSlider("Max players", () => Settings.MaxPlayers.Value, v => Settings.MaxPlayers.Value = (int)v,
                 1f, Settings.MinPlayers, Settings.MaxPlayersLimit, "0");
             max.Help = "Split-screen players count. Players without mods can join. You can change it later in the Server window (F8).";
+            page.AddInput("Lobby name", () => Settings.LobbyName.Value, v => Settings.LobbyName.Value = (v ?? "").Trim(), NameOptions()).Help =
+                "The name in the game's server browser. Empty: your name, as the game does.";
             var friends = page.AddCheckbox("Friends only", ServerMenu.FriendsOnly, v => ServerMenu.SetFriendsOnly(v, "host"));
             friends.Help = "The game's own option: only your friends find and join the lobby.";
             page.AddNote("Host Tools' rules (bans, locks, travel) apply only to games started here. The game's own Host button stays vanilla.");

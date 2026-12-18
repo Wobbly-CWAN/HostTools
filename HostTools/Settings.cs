@@ -11,6 +11,7 @@ namespace HostTools
         internal const int MinPlayers = 2, MaxPlayersLimit = 16, DefaultPlayers = 8;
 
         internal static ConfigEntry<int> MaxPlayers;
+        internal static ConfigEntry<string> LobbyName;
         internal static ConfigEntry<string> AnnounceMessage;
         internal static ConfigEntry<bool> AnnounceRepeat;
         internal static ConfigEntry<int> AnnounceMinutes;
@@ -31,6 +32,9 @@ namespace HostTools
                 "Players in a custom online game, split-screen players included. Changes the lobby live while hosting; lowering it below the "
                 + "player count closes joins and drops nobody. The arcade stays at the game's 4.",
                 new AcceptableValueRange<int>(MinPlayers, MaxPlayersLimit)));
+
+            LobbyName = c.Bind("Server", "LobbyName", "",
+                "The lobby's name in the game's server browser, for custom games. Empty: the game's default, the host's name.");
 
             AnnounceMessage = c.Bind("Announce", "Message", "Welcome! Be kind to each other.",
                 "The announcement: shown as a banner on every machine by \"send now\" and by the repeat.");

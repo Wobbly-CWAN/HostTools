@@ -12,6 +12,7 @@ Everything here applies only in a **custom game**: an online game started from t
 
 On the main menu, open **World** and press **Custom Game** (next to Host). Host Tools' section has:
 - **Max players:** 2 to 16, split-screen players included. Players without mods can join.
+- **Lobby name:** the name in the game's server browser (empty: your name, as the game does).
 - **Friends only:** the game's own option.
 
 Press **Start**, pick a save slot and a character as with Host, and the game is hosted with these settings.
@@ -24,6 +25,7 @@ Press **F8** for the Server window (`Keys.ServerWindow` in the config), or press
 |---|---|
 | Player count | How many are in, the cap, and whether new players can join |
 | Max players | 2 to 16, split-screen players included. Changes the running lobby. Lowering it below the player count closes joins and drops nobody |
+| Lobby name | The name in the server browser; changes the running lobby |
 | Friends only | The game's own option, applied to the running lobby |
 | Close joins | Nobody new can join; everyone here stays. Opens again when the game ends |
 | Players | Grouped by PC (platform and ID, the host's PC marked, player count). One page per player: a reason (for the log), a message to them (a banner on their screen before they leave), kick, ban. A split-screen guest gets "Kick (only name)" and "Kick whole PC (names)"; a PC's first player gets "Kick whole PC (names)" |

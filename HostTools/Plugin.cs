@@ -36,6 +36,7 @@ namespace HostTools
             BanStore.Init();
 
             Cap.Init(this);
+            LobbyName.Init(this);
             Bans.Init(this);
             TravelRule.Init(this);
             PhoneBoxRule.Init(this);
@@ -60,6 +61,7 @@ namespace HostTools
             if (!CustomSession.Active) return;
             ModSafe.Run(this, "joins", Joins.Recompute);
             ModSafe.Run(this, "world locks", WorldLocks.Enforce);
+            ModSafe.Run(this, "lobby name", LobbyName.Tick);
             ModSafe.Run(this, "announcements", Announcements.Tick);
         }
 
@@ -75,6 +77,7 @@ namespace HostTools
         {
             ModSafe.Run(this, "release joins", Joins.Release);
             ServerWindow.Close();
+            LobbyName.Reset();
             ServerMenu.ForgetDrafts();
             Moderation.ForgetPending();
             PhoneBoxRule.Reset();
