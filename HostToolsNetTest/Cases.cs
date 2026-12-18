@@ -770,7 +770,7 @@ namespace HostToolsNetTest
         {
             try
             {
-                var s = UnitySingleton<PersistentContentManager>.Instance.GetErrorData().sceneRequirement_MyPrompt_Error.GetLocalizedString();
+                var s = UnitySingleton<PersistentContentManager>.Instance.GetErrorData().sceneRequirement_TheirPrompt_Error.GetLocalizedString();   // the requester gets DisplayTheirs (run 1: MyPrompt reads "An error occurred")
                 int i = s.IndexOf('{');
                 s = (i >= 0 ? s.Substring(0, i) : s).Replace('\n', ' ').Trim();
                 return s.Length > 0 ? s : "had an error";
