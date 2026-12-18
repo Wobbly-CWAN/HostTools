@@ -485,6 +485,7 @@ namespace HostToolsSelfTest
             Info("leaving the vanilla game");
             try { WobblyNetworkManager.Instance?.Disconnect(); UnitySingleton<GameInstance>.Instance.Load(LoadScene.MainMenu); }
             catch (Exception e) { Info("leave failed: " + e.Message); }
+            yield return Until(() => !IslandLoaded, 60f);   // OnMainMenu can still read true from before the island unloads
             yield return Until(() => OnMainMenu, 120f, o);
             Check("back on the main menu after the vanilla game", o.Ok, $"{o.Seconds:F0} s");
         }
