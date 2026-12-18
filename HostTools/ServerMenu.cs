@@ -63,14 +63,19 @@ namespace HostTools
         {
             if (!CanUse(page.Player)) { page.Info("Not hosting a custom game."); return; }
             var all = Roster.Read();
-            page.Info($"{all.Count} players. Kick and ban act on a whole PC: a split-screen guest shares its PC's connection and ID.");
-            foreach (var e in all)
+            page.Info($"{all.Count} players, grouped by PC. Ban acts on a whole PC; kick can take just a split-screen guest.");
+            int pcNo = 0;
+            foreach (var g in Roster.Groups(all))
             {
-                uint netId = e.Player.NetworkId;
-                var row = page.AddSubMenu(e.Name, p => BuildPlayer(p, netId));
-                row.Value = e.Id.Known ? e.Id.Platform.ToString() : "";
-                if (e.OnHostMachine) row.Badge = "Host";
-                else if (e.IsGuest) row.Badge = "Guest";
+                page.Info($"PC {++pcNo}: {Roster.Header(g)}");
+                foreach (var e in g)
+                {
+                    uint netId = e.Player.NetworkId;
+                    var row = page.AddSubMenu(e.Name, p => BuildPlayer(p, netId));
+                    row.Value = e.IsGuest ? "Guest " + (e.LocalId + 1) : "";
+                    if (e.OnHostMachine) row.Badge = "Host";
+                    else if (e.IsGuest) row.Badge = "Guest";
+                }
             }
         }
 
@@ -87,19 +92,21 @@ namespace HostTools
                 return;
             }
             string name = e.Name;
-            var kick = page.AddButton("Kick", () => Report(page, Moderation.Kick(Find(netId), "", null, Actor(page)), "Kicked " + name + "."));
-            kick.Confirm = $"Kick {name}? Everyone on that PC leaves.";
-            kick.Help = "They see the game's \"kicked\" and can join again.";
-            var ban = page.AddButton("Ban", () => Report(page, Moderation.Ban(Find(netId), "", null, Actor(page)), "Banned " + name + "."));
-            ban.Confirm = $"Ban {name}? Everyone on that PC leaves and can't come back.";
-            ban.Help = e.Id.Known ? $"Bans the {e.Id.Platform} ID of their PC, on this game's version (Steam or Crossplay) only." : "No platform ID: can't ban, only kick.";
-            ban.Enabled = e.Id.Known;
+            var pc = Moderation.Leaving(e, Api.KickScope.Pc, out _);
+            string pcNames = Moderation.Names(pc);
             if (e.IsGuest)
             {
-                var drop = page.AddButton("Drop this guest", () => Report(page, Moderation.DropGuest(Find(netId), Actor(page)), "Dropped " + name + "."));
-                drop.Confirm = $"Take {name} out of the game? The rest of that PC stays.";
-                drop.Help = "Only this split-screen guest leaves; their PC can bring them back in.";
+                var only = page.AddButton($"Kick (only {name})", () => Report(page, Moderation.Kick(Find(netId), Api.KickScope.Player, "", null, Actor(page)), "Kicked " + name + "."));
+                only.Confirm = $"Kick {name}? Only {name} leaves; the rest of that PC ({Moderation.Names(pc.Where(x => x.Player.NetworkId != netId))}) stays.";
+                only.Help = "Only this split-screen guest leaves; their PC can bring them back in.";
             }
+            var kick = page.AddButton($"Kick whole PC ({pcNames})", () => Report(page, Moderation.Kick(Find(netId), Api.KickScope.Pc, "", null, Actor(page)), "Kicked " + pcNames + "."));
+            kick.Confirm = $"Kick the whole PC? {pcNames} leave.";
+            kick.Help = "They see the game's \"kicked\" and can join again." + (e.IsGuest ? "" : " A PC's first player can't leave alone.");
+            var ban = page.AddButton("Ban", () => Report(page, Moderation.Ban(Find(netId), "", null, Actor(page)), "Banned " + name + "."));
+            ban.Confirm = $"Ban {name}? The whole PC ({pcNames}) leaves and can't come back.";
+            ban.Help = e.Id.Known ? $"Bans the {e.Id.Platform} ID of their PC, on this game's version (Steam or Crossplay) only." : "No platform ID: can't ban, only kick.";
+            ban.Enabled = e.Id.Known;
         }
 
         private static PlayerEntry Find(uint netId) => Roster.Read().FirstOrDefault(x => x.Player.NetworkId == netId);
@@ -220,7 +227,7 @@ namespace HostTools
                 case Api.Result.NoPlatformId: return "No platform ID for that PC: it can be kicked, not banned.";
                 case Api.Result.AlreadyBanned: return "Already banned.";
                 case Api.Result.NotBanned: return "Not banned.";
-                case Api.Result.NotAGuest: return "Only split-screen guests can be dropped one by one; kick takes the whole PC.";
+                case Api.Result.NotAGuest: return "Only split-screen guests can leave alone; a PC's first player leaves with the whole PC.";
                 default: return "That didn't work (see the log).";
             }
         }

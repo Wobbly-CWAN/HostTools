@@ -296,10 +296,11 @@ namespace HostToolsSelfTest
         {
             var me = LocalPc(0);
             string name = me ? me.GetPlayerName() : "?";
-            yield return Answers("players", $"1 of {TestCap} players", name, "[host's PC]");
+            yield return Answers("players", $"1 of {TestCap} players", name, "PC 1:", "[host's PC], 1 player");
             yield return Answers("bans", "bans");
             yield return Answers($"config {ModGuid}", "Server.MaxPlayers", "Dev.TreatEveryHostAsCustom", "Rules.TravelStaffOnly", "World.LockTime", "Announce.Message");
             yield return Answers("kick 1", "your PC");          // the host's own player is refused
+            yield return Answers("kick 1 --pc", "your PC");
             yield return Answers("kick nobody-here", "No player");
             yield return Answers("lock", "lock time");          // usage and the weather list
             var mod = Net.LocalPlayers.FirstOrDefault();

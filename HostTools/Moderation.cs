@@ -1,12 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using HawkNetworking;
 using ModdingToolkit;
 
 namespace HostTools
 {
     /// <summary>
-    /// Kick, ban, unban and dropping one remote split-screen guest. Host only, custom games only. Two texts per kick or ban (D87):
+    /// Kick (one split-screen guest, or the whole PC), ban and unban. Host only, custom games only. Two texts per kick or ban (D87):
     /// the reason goes to the audit log and the API; the message shows as a banner on that machine only, and the disconnect follows
     /// <see cref="MessageSeconds"/> later. No message: the disconnect is at once. The game's own kick (reason 0) makes a vanilla
     /// client show "kicked" and drops the whole machine, guests included. Never the host's own connection: that would end the
@@ -16,6 +17,7 @@ namespace HostTools
     {
         internal const float MessageSeconds = 4f;
         private static readonly HashSet<HawkConnection> Pending = new HashSet<HawkConnection>();
+        private static readonly HashSet<uint> PendingGuests = new HashSet<uint>();
 
         internal static Api.Result Check(PlayerEntry e)
         {
@@ -26,12 +28,42 @@ namespace HostTools
             return Api.Result.Done;
         }
 
-        internal static Api.Result Kick(PlayerEntry e, string reason, string message, string actor)
+        /// <summary>Whole-PC kick (the API's original meaning).</summary>
+        internal static Api.Result Kick(PlayerEntry e, string reason, string message, string actor) =>
+            Kick(e, Api.KickScope.Pc, reason, message, actor);
+
+        /// <summary>
+        /// Who leaves when <paramref name="e"/> is kicked with <paramref name="scope"/>. A split-screen guest can leave alone; a PC's
+        /// first player can't (the game ends that PC's connection with them), so both scopes take the whole PC. <paramref name="effective"/>
+        /// is the scope that applies.
+        /// </summary>
+        internal static List<PlayerEntry> Leaving(PlayerEntry e, Api.KickScope scope, out Api.KickScope effective)
+        {
+            if (scope == Api.KickScope.Player && e.IsGuest) { effective = Api.KickScope.Player; return new List<PlayerEntry> { e }; }
+            effective = Api.KickScope.Pc;
+            var all = Roster.Read().Where(x => x.Connection != null && x.Connection == e.Connection).ToList();
+            if (all.Count == 0) all.Add(e);
+            return all;
+        }
+
+        internal static string Names(IEnumerable<PlayerEntry> list) => string.Join(", ", list.Select(x => x.Name));
+
+        internal static Api.Result Kick(PlayerEntry e, Api.KickScope scope, string reason, string message, string actor)
         {
             var r = Check(e);
             if (r != Api.Result.Done) return r;
+            var leaving = Leaving(e, scope, out var effective);
+            if (effective == Api.KickScope.Player)
+            {
+                if (PendingGuests.Contains(e.Player.NetworkId)) return Api.Result.Done;
+                if (!CanDropGuest()) return Api.Result.Failed;
+                AuditLog.Write(actor, "kick player", $"{Target(e)} (only this guest leaves)", reason);
+                DropGuestLater(e, message);
+                Api.RaiseKicked(e.Player, e.Id, e.Name, reason, actor);
+                return Api.Result.Done;
+            }
             if (Pending.Contains(e.Connection)) return Api.Result.Done;   // already on its way out
-            AuditLog.Write(actor, "kick", Target(e), reason);
+            AuditLog.Write(actor, "kick pc", $"{Names(leaving)} {e.Id} (whole PC leaves)", reason);
             Disconnect(e.Connection, message);
             Api.RaiseKicked(e.Player, e.Id, e.Name, reason, actor);
             return Api.Result.Done;
@@ -83,11 +115,21 @@ namespace HostTools
         /// </summary>
         internal static Api.Result DropGuest(PlayerEntry e, string actor)
         {
+            var r = DropGuestNow(e);
+            if (r == Api.Result.Done) AuditLog.Write(actor, "drop guest", Target(e), "");
+            return r;
+        }
+
+        private static bool CanDropGuest() =>
+            GameRefs.GuestDropout != null && GameRefs.LocalPlayerMessage != null && GameRefs.MsgLocalId != null
+            && GameRefs.MsgControllerId != null && GameRefs.MsgName != null;
+
+        private static Api.Result DropGuestNow(PlayerEntry e)
+        {
             var r = Check(e);
             if (r != Api.Result.Done) return r;
             if (!e.IsGuest) return Api.Result.NotAGuest;
-            if (GameRefs.GuestDropout == null || GameRefs.LocalPlayerMessage == null || GameRefs.MsgLocalId == null
-                || GameRefs.MsgControllerId == null || GameRefs.MsgName == null) return Api.Result.Failed;
+            if (!CanDropGuest()) return Api.Result.Failed;
             var pc = e.Player.GameController as PlayerController;
             if (pc == null || pc.networkObject == null) return Api.Result.NoPlayer;
             object msg = Activator.CreateInstance(GameRefs.LocalPlayerMessage);
@@ -96,13 +138,33 @@ namespace HostTools
             GameRefs.MsgName.SetValue(msg, pc.GetPlayerName() ?? "");
             var data = SerializerDeserializerExtensions.Serialize((IHawkMessage)msg);
             GameRefs.GuestDropout.Invoke(UnitySingleton<LocalPlayerManager>.Instance, new object[] { data, e.Connection });
-            AuditLog.Write(actor, "drop guest", Target(e), "");
             return Api.Result.Done;
         }
 
-        internal static void ForgetPending() => Pending.Clear();
+        /// <summary>The message to that PC (one banner for all its players), then the guest's drop-out after <see cref="MessageSeconds"/>; no message: at once.</summary>
+        private static void DropGuestLater(PlayerEntry e, string message)
+        {
+            if (string.IsNullOrWhiteSpace(message) || !Notices.ToMachine(e.Connection, message.Trim()))
+            {
+                DropGuestNow(e);
+                return;
+            }
+            uint id = e.Player.NetworkId;
+            PendingGuests.Add(id);
+            HostToolsPlugin.After(MessageSeconds, "delayed guest drop", () =>
+            {
+                bool was = PendingGuests.Remove(id);
+                if (!was || !Session.IsOnlineHost) return;
+                var now = Roster.Read().FirstOrDefault(x => x.Player.NetworkId == id);
+                if (now != null) DropGuestNow(now);
+            });
+        }
+
+        internal static void ForgetPending() { Pending.Clear(); PendingGuests.Clear(); }
 
         internal static bool IsLeaving(HawkConnection c) => c != null && Pending.Contains(c);
+
+        internal static bool IsLeaving(PlayerEntry e) => e != null && (IsLeaving(e.Connection) || PendingGuests.Contains(e.Player.NetworkId));
 
         private static void Disconnect(HawkConnection c, string message)
         {

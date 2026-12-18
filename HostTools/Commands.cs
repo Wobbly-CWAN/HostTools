@@ -19,8 +19,8 @@ namespace HostTools
         internal static void Init(HostToolsPlugin plugin)
         {
             _plugin = plugin;
-            Add("players", "players: lists the players with their number, platform and ID (host of a custom game)", Players);
-            Add("kick", "kick <player> [reason] [--say <message>]: kicks a player's PC; --say shows them the message first", c => KickOrBan(c, false));
+            Add("players", "players: lists the players grouped by PC, each PC with its platform and ID, the host's PC marked, guests marked (host of a custom game)", Players);
+            Add("kick", "kick <player> [reason] [--say <message>] [--pc]: kicks that player (a split-screen guest leaves alone; --pc kicks their whole PC; a PC's first player always takes the PC); --say shows the message first", c => KickOrBan(c, false));
             Add("ban", "ban <player> [reason] [--say <message>]: bans a player's PC by its platform ID and kicks it", c => KickOrBan(c, true));
             Add("unban", "unban <id or number from bans>: lifts a ban", Unban);
             Add("bans", "bans: lists the bans, newest first", BansList);
@@ -51,27 +51,32 @@ namespace HostTools
             if (!Host(c)) return;
             var all = Roster.Read();
             var sb = new StringBuilder($"{all.Count} of {Cap.CurrentCap()} players, joins {(Joins.GameSaysJoinable() ? "open" : "closed")}:");
-            for (int i = 0; i < all.Count; i++)
+            int n = 0, pcNo = 0;
+            foreach (var g in Roster.Groups(all))
             {
-                var e = all[i];
-                sb.Append($"\n  {i + 1}. {e.Name}  {e.Id}");
-                if (e.OnHostMachine) sb.Append("  [host's PC]");
-                if (e.IsGuest) sb.Append($"  [guest {e.LocalId + 1}]");
-                if (BanStore.IsBanned(e.Id)) sb.Append("  [banned]");
-                if (Moderation.IsLeaving(e.Connection)) sb.Append("  [being kicked]");
+                sb.Append($"\n  PC {++pcNo}: {Roster.Header(g)}");
+                foreach (var e in g)
+                {
+                    sb.Append($"\n    {++n}. {e.Name}");
+                    if (e.IsGuest) sb.Append($"  [guest {e.LocalId + 1}]");
+                    if (BanStore.IsBanned(e.Id)) sb.Append("  [banned]");
+                    if (Moderation.IsLeaving(e)) sb.Append("  [being kicked]");
+                }
             }
             c.Reply(sb.ToString());
         }
 
-        /// <summary>Splits "player reason words --say message words" into its three parts.</summary>
-        internal static void SplitKickArgs(IReadOnlyList<string> args, out string player, out string reason, out string message)
+        /// <summary>Splits "player reason words --say message words [--pc]" into its parts.</summary>
+        internal static void SplitKickArgs(IReadOnlyList<string> args, out string player, out string reason, out string message, out bool wholePc)
         {
+            wholePc = false;
             player = args.Count > 0 ? args[0] : null;
             var r = new List<string>();
             var m = new List<string>();
             bool say = false;
             for (int i = 1; i < args.Count; i++)
             {
+                if (args[i] == "--pc" || args[i] == "-pc") { wholePc = true; continue; }
                 if (!say && (args[i] == "--say" || args[i] == "-say")) { say = true; continue; }
                 (say ? m : r).Add(args[i]);
             }
@@ -82,13 +87,28 @@ namespace HostTools
         private static void KickOrBan(ConsoleCall c, bool ban)
         {
             if (!Host(c)) return;
-            SplitKickArgs(c.Args, out var who, out var reason, out var message);
+            SplitKickArgs(c.Args, out var who, out var reason, out var message, out var wholePc);
             var e = Roster.Find(who, out var why);
             if (e == null) { c.Error(why); return; }
-            var r = ban ? Moderation.Ban(e, reason, message, Actor(c)) : Moderation.Kick(e, reason, message, Actor(c));
-            if (r != Api.Result.Done) { c.Error(Texts.Of(r)); return; }
             string when = string.IsNullOrWhiteSpace(message) ? "now" : $"in {Moderation.MessageSeconds:0} s, after the message";
-            c.Reply($"{(ban ? "Banned" : "Kicked")} {e.Name} ({e.Id}); their PC leaves {when}.");
+            if (ban)
+            {
+                var rb = Moderation.Ban(e, reason, message, Actor(c));
+                if (rb != Api.Result.Done) { c.Error(Texts.Of(rb)); return; }
+                c.Reply($"Banned {e.Name} ({e.Id}); their PC leaves {when}: {Moderation.Names(Moderation.Leaving(e, Api.KickScope.Pc, out _))}.");
+                return;
+            }
+            var ck = Moderation.Check(e);
+            if (ck != Api.Result.Done && !ban) { c.Error(Texts.Of(ck)); return; }
+            var scope = wholePc ? Api.KickScope.Pc : Api.KickScope.Player;
+            var leaving = Moderation.Leaving(e, scope, out var effective);
+            string note = scope == Api.KickScope.Player && effective == Api.KickScope.Pc
+                ? $" {e.Name} is their PC's first player and can't leave alone, so the whole PC goes." : "";
+            c.Reply(effective == Api.KickScope.Player
+                ? $"Kicked {e.Name} ({e.Id}) only; the rest of their PC stays. Leaves {when}: {Moderation.Names(leaving)}."
+                : $"Kicked the whole PC {e.Id}; leaves {when}: {Moderation.Names(leaving)}.{note}");
+            var r = Moderation.Kick(e, scope, reason, message, Actor(c));
+            if (r != Api.Result.Done) c.Error(Texts.Of(r));
         }
 
         private static void BansList(ConsoleCall c)

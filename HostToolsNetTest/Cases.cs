@@ -44,8 +44,8 @@ namespace HostToolsNetTest
             if (Want(2)) yield return Guard("2. roster", RosterCase(), 120f);
             if (Want(3))
             {
-                yield return Guard("3a. drop one remote guest (Server menu)", DropGuestCase(), 300f);
-                yield return Guard("3b. kick with a message, then rejoin", KickCase(), 600f);
+                yield return Guard("3a. kick one remote guest (player only, console)", DropGuestCase(), 300f);
+                yield return Guard("3b. kick the whole PC with a message, then rejoin", KickCase(), 600f);
             }
             if (Want(4)) yield return Guard("4. phone box", PhoneBoxCase(), 400f);
             if (Want(5)) yield return Guard("5. travel rule", TravelCase(), 240f);
@@ -115,26 +115,44 @@ namespace HostToolsNetTest
             public override string ToString() => $"{Number}. {Name} {Id}{(HostPc ? " [host's PC]" : "")}{(Guest > 0 ? $" [guest {Guest}]" : "")}";
         }
 
-        // "  3. Developer_1  DirectIp:10.0.0.166  [guest 2]" (Commands.Players)
-        private static readonly Regex RowLine = new Regex(@"^\s*(\d+)\.\s(.*?)\s\s(\S+)((?:\s\s\[[^\]]*\])*)\s*$");
+        // Commands.Players groups by PC:
+        //   "  PC 2: DirectIp:10.0.0.166, 4 players"  /  "  PC 1: no platform ID [host's PC], 1 player"
+        //   "    3. Developer_1  [guest 2]"
+        private static readonly Regex PcLine = new Regex(@"^\s*PC\s+\d+:\s(.*?)(\s\[host's PC\])?,\s(\d+)\splayers?\s*$");
+        private static readonly Regex RowLine = new Regex(@"^\s+(\d+)\.\s(.*?)((?:\s\s\[[^\]]*\])*)\s*$");
+
+        private int _lastGroups;
+        private readonly List<string> _lastHeaders = new List<string>();
 
         private IEnumerator ReadPlayers(List<Row> rows)
         {
             rows.Clear();
+            _lastHeaders.Clear();
             int from = Console.Count;
             Cmd("players");
             yield return Frames(3);
+            string id = null; bool hostPc = false; int declared = 0, seen = 0;
             foreach (var line in Said(from).Split('\n'))
             {
+                var h = PcLine.Match(line);
+                if (h.Success)
+                {
+                    if (id != null && seen != declared) _lastHeaders.Add($"count mismatch: {declared} declared, {seen} listed");
+                    id = h.Groups[1].Value; hostPc = h.Groups[2].Success; declared = int.Parse(h.Groups[3].Value); seen = 0;
+                    _lastHeaders.Add(line.Trim());
+                    continue;
+                }
                 var m = RowLine.Match(line);
-                if (!m.Success) continue;
-                var g = Regex.Match(m.Groups[4].Value, @"\[guest (\d+)\]");
+                if (!m.Success || id == null) continue;
+                var g = Regex.Match(m.Groups[3].Value, @"\[guest (\d+)\]");
+                seen++;
                 rows.Add(new Row
                 {
-                    Number = int.Parse(m.Groups[1].Value), Name = m.Groups[2].Value, Id = m.Groups[3].Value,
-                    HostPc = m.Groups[4].Value.Contains("[host's PC]"), Guest = g.Success ? int.Parse(g.Groups[1].Value) : 0,
+                    Number = int.Parse(m.Groups[1].Value), Name = m.Groups[2].Value, Id = id, HostPc = hostPc, Guest = g.Success ? int.Parse(g.Groups[1].Value) : 0,
                 });
             }
+            if (id != null && seen != declared) _lastHeaders.Add($"count mismatch: {declared} declared, {seen} listed");
+            _lastGroups = _lastHeaders.Count(x => x.StartsWith("PC "));
         }
 
         private static string Lines(List<Row> rows) => string.Join(" | ", rows);
@@ -151,6 +169,9 @@ namespace HostToolsNetTest
             yield return ReadPlayers(rows);
             var remote = rows.Where(r => !r.HostPc).ToList();
             Check("console 'players' lists all 5, one of them the host's PC", rows.Count == 5 && rows.Count(r => r.HostPc) == 1, Lines(rows));
+            Check("console 'players' groups them in 2 PCs, each header with its player count (host's PC 1, the client's 4)",
+                _lastGroups == 2 && !_lastHeaders.Any(x => x.StartsWith("count mismatch")) && _lastHeaders.Count(x => x.EndsWith(", 1 player")) == 1 && _lastHeaders.Count(x => x.EndsWith(", 4 players")) == 1,
+                string.Join(" | ", _lastHeaders));
             var ids = remote.Select(r => r.Id).Distinct().ToList();
             Check("the client's 4 players share one platform ID, a DirectIp one", remote.Count == 4 && ids.Count == 1 && ids[0].StartsWith("DirectIp:"), Lines(rows));
             string ip = ids.Count == 1 && ids[0].StartsWith("DirectIp:") ? ids[0].Substring("DirectIp:".Length) : null;
@@ -165,47 +186,40 @@ namespace HostToolsNetTest
             if (ip != null) _clientIp = ip;
         }
 
-        // ---------------------------------------------------------------- 3a. drop one remote guest
+        // ---------------------------------------------------------------- 3a. kick one remote guest (player only)
 
-        // Kick and ban take a whole PC (README, design doc): a remote guest leaves alone only through the Server menu's
-        // "Drop this guest", which has no console command and no message.
+        // `kick <guest> reason --say message` takes only that guest: the message shows on the guest's PC, the drop follows 4 s
+        // later, the PC's other players stay and the guest can join again.
         private IEnumerator DropGuestCase()
         {
             var guest = Net.Players.Where(p => !p.IsLocal && p.LocalPlayerId > 0).OrderByDescending(p => p.LocalPlayerId).FirstOrDefault();
-            if (guest == null) { Check("a remote split-screen guest to drop", false); yield break; }
+            if (guest == null) { Check("a remote split-screen guest to kick", false); yield break; }
             string name = guest.Name;
             uint gid = guest.NetworkId;
             int before = RemoteCount();
-            var me = HostPlayer;
-            ModMenu.Open(me);
-            yield return WaitFor(() => ModMenu.IsOpen(me), 8f);
-            yield return Wait(1f);
-            KitProbe.OpenEntry(me, "Server");
-            yield return Frames(3);
-            Check("the Players row opens its page", KitProbe.Press(me, "Players"));
-            yield return Frames(3);
-            var labels = MenuLabels(me);
-            Check($"the Players page lists the guest {name} once", labels.Count(l => l == name) == 1, string.Join(", ", labels));
-            Check("the guest's row opens their page", KitProbe.Press(me, name));
-            yield return Frames(3);
-            labels = MenuLabels(me);
-            Check("the guest's page has Kick, Ban and Drop this guest", new[] { "Kick", "Ban", "Drop this guest" }.All(labels.Contains), string.Join(", ", labels));
+            var rows = new List<Row>();
+            yield return ReadPlayers(rows);
+            var row = rows.FirstOrDefault(r => r.Guest > 0 && r.Name == name);
+            if (row == null) { Check($"console 'players' lists the guest {name}", false, Lines(rows)); yield break; }
+            const string reason = "nettest guest reason", msg = "Host Tools test: guest, please step out";
+            int ev = _events.Count, from = Console.Count;
             var mark = DateTime.UtcNow.AddSeconds(-1);
-            Check("Drop this guest takes the press", KitProbe.Press(me, "Drop this guest"));
-            var yes = new Outcome();
-            yield return ClickYes(LocalPc(0), yes);
-            var closed = new Outcome();
-            if (yes.Ok) yield return Until(() => !BasicPrompt(LocalPc(0)) || !BasicPrompt(LocalPc(0)).IsShowing(), 5f, closed);
-            Check("its confirm question shows, and Yes closes it", yes.Ok && closed.Ok, yes.Detail ?? "");
+            float kickAt = Now;
+            Cmd($"kick {row.Number} \"{reason}\" --say \"{msg}\"");
+            yield return Frames(3);
+            string said = Said(from);
+            Check("console 'kick <guest> reason --say message' names the guest and who leaves", said.Contains("only") && said.Contains(name) && said.Contains("after the message"), Cut(said, 300));
             var gone = new Outcome();
             yield return Until(() => Net.PlayerById(gid) == null, 20f, gone);
-            Check($"only {name} leaves; the client's other 3 players stay", gone.Ok && RemoteCount() == before - 1, $"remote {before} -> {RemoteCount()} after {gone.Seconds:F1} s");
+            Check($"only {name} leaves, about 4 s later; the client's other 3 players stay",
+                gone.Ok && RemoteCount() == before - 1 && Now - kickAt >= 3.5f, $"remote {before} -> {RemoteCount()} after {Now - kickAt:F1} s");
+            Check("the host doesn't show the message: it goes to that PC only", BannerAt(msg, 0f) < 0f, BannersSince(kickAt - 1f));
             var audit = HostSide.AuditSince(mark);
-            Check("the drop is in the audit log", audit.Any(a => a.Action == "drop guest" && a.Target.Contains(name)), string.Join(" | ", audit));
-            ModMenu.Close(me);
-            yield return WaitFor(() => !ModMenu.IsOpen(me), 4f);
+            Check("the audit log has 'kick player' with the guest, the reason and the client's ID",
+                audit.Any(a => a.Action == "kick player" && a.Target.Contains(name) && a.Reason == reason && (_clientIp == null || a.Target.Contains(_clientIp))), string.Join(" | ", audit));
+            Check("Api.PlayerKicked fires for the guest", _events.Skip(ev).Any(e => e.StartsWith("kicked|") && e.Contains("|" + reason + "|")), string.Join(" | ", _events.Skip(ev)));
             yield return Wait(2f);
-            yield return Step("after-drop", new StepCall { Arg = (before - 1).ToString(), Timeout = 150f, ClientLimit = 130f });
+            yield return Step("after-drop", new StepCall { Arg = (before - 1) + "|" + msg, Timeout = 150f, ClientLimit = 130f });
             yield return Wait(3f);
             Check("the guest joined again: 5 players", Net.Players.Count == 5, $"{Net.Players.Count}");
             yield return RefreshClientPlayers();
@@ -231,18 +245,18 @@ namespace HostToolsNetTest
                 WhileWaiting = () =>
                 {
                     if (sent < 0f) sent = Now;
-                    if (kickAt < 0f && Now - sent >= 2f) { kickAt = Now; Cmd($"kick {first.Number} \"{reason}\" --say \"{msg}\""); }
+                    if (kickAt < 0f && Now - sent >= 2f) { kickAt = Now; Cmd($"kick {first.Number} \"{reason}\" --pc --say \"{msg}\""); }
                     if (kickAt >= 0f && goneAt < 0f && RemotePlayer == null) goneAt = Now;
                 },
             };
             yield return Step("kicked", call);
             string said = Said(from);
-            Check("console 'kick <client's player 1> reason --say message' takes it", said.Contains("Kicked") && said.Contains("after the message"), Cut(said, 300));
+            Check("console 'kick <client's player 1> reason --pc --say message' names the whole PC and who leaves", said.Contains("whole PC") && said.Contains("after the message"), Cut(said, 300));
             Check("the client's PC leaves about 4 s after the kick, not at once (the message goes first)",
                 kickAt > 0f && goneAt > 0f && goneAt - kickAt >= 3.5f && goneAt - kickAt <= 12f, goneAt > 0f ? $"{goneAt - kickAt:F1} s" : "never left");
             Check("the host doesn't show the message: it goes to that PC only", BannerAt(msg, 0f) < 0f, BannersSince(kickAt > 0f ? kickAt - 1f : 0f));
             var audit = HostSide.AuditSince(mark);
-            var k = audit.FirstOrDefault(a => a.Action == "kick");
+            var k = audit.FirstOrDefault(a => a.Action == "kick pc");
             Check("the audit log has the kick, its reason and the client's ID", k != null && k.Reason == reason && (_clientIp == null || k.Target.Contains(_clientIp)),
                 string.Join(" | ", audit));
             Check("Api.PlayerKicked fires with the reason", _events.Skip(ev).Any(e => e.StartsWith("kicked|") && e.Contains("|" + reason + "|")), string.Join(" | ", _events.Skip(ev)));
@@ -413,7 +427,7 @@ namespace HostToolsNetTest
             {
                 case "guests": yield return ClientGuests(int.Parse(arg), detail); break;
                 case "whoami": ClientWhoAmI(detail); break;
-                case "after-drop": yield return ClientAfterDrop(int.Parse(arg), detail); break;
+                case "after-drop": yield return ClientAfterDrop(int.Parse(arg.Split('|')[0]), arg.Contains("|") ? arg.Substring(arg.IndexOf('|') + 1) : null, detail); break;
                 case "kicked": yield return ClientKicked(arg, detail); break;
                 case "phonebox-find": ClientFindBox(detail); break;
                 case "phonebox-first": yield return ClientBoxFirst(uint.Parse(arg), detail); break;
@@ -460,13 +474,14 @@ namespace HostToolsNetTest
             detail("addresses " + string.Join(", ", ips));
         }
 
-        private IEnumerator ClientAfterDrop(int expect, Action<string> detail)
+        private IEnumerator ClientAfterDrop(int expect, string message, Action<string> detail)
         {
             yield return Wait(2f);
             int locals = LocalPcs().Count;
             Check("client: one split-screen guest fewer after the host's drop; this PC stays in", locals == expect && Net.IsOnlineClient, $"{locals} local players, online {Net.IsOnlineClient}");
             string seen = BannersSince(Now - 30f);
             Info("client: what this PC showed around the drop: banners " + (seen.Length > 0 ? seen : "none"));
+            if (message != null) Check("client: this PC showed the guest's message", BannerAt(message, Now - 60f) >= 0f, seen);
             Check("client: no 'kicked' screen here", !KickedShowing(), KickedText() ?? "");
             yield return Shot("client-after-drop");
             var r = new Outcome();

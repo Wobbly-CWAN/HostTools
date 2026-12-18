@@ -38,6 +38,15 @@ namespace HostTools
             Failed,
         }
 
+        /// <summary>Who leaves on a kick.</summary>
+        public enum KickScope
+        {
+            /// <summary>Only that player, when they're a split-screen guest. A PC's first player can't leave alone: the whole PC goes.</summary>
+            Player = 0,
+            /// <summary>Everyone on that player's PC.</summary>
+            Pc = 1,
+        }
+
         /// <summary>One audit log line.</summary>
         public sealed class AuditEntry
         {
@@ -80,7 +89,15 @@ namespace HostTools
         public static Result Kick(ModPlayer player, string reason, string message = null, string by = null) =>
             Guard(() => Moderation.Kick(Roster.Of(player), reason, message, Actor(by)));
 
-        /// <summary>Bans the platform ID of the machine <paramref name="player"/> is on, then kicks it as <see cref="Kick"/> does.</summary>
+        /// <summary>
+        /// Kicks with an explicit scope. <see cref="KickScope.Player"/> on a split-screen guest takes only that guest (the message shows
+        /// on their PC, the drop follows 4 s later, or at once without a message); on a PC's first player it kicks the whole PC.
+        /// Added without a version bump: the API stays at 1.
+        /// </summary>
+        public static Result Kick(ModPlayer player, KickScope scope, string reason, string message = null, string by = null) =>
+            Guard(() => Moderation.Kick(Roster.Of(player), scope, reason, message, Actor(by)));
+
+        /// <summary>Bans the platform ID of the machine <paramref name="player"/> is on, then kicks it as <c>Kick</c> does.</summary>
         public static Result Ban(ModPlayer player, string reason, string message = null, string by = null) =>
             Guard(() => Moderation.Ban(Roster.Of(player), reason, message, Actor(by)));
 

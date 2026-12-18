@@ -50,6 +50,23 @@ namespace HostTools
             return list.OrderBy(e => e.OnHostMachine ? 0 : 1).ThenBy(e => e.Connection?.Id ?? 0).ThenBy(e => e.LocalId).ToList();
         }
 
+        /// <summary>The players grouped by PC, in list order: the host's PC first. Split-screen guests share their PC's connection.</summary>
+        internal static List<List<PlayerEntry>> Groups(List<PlayerEntry> all)
+        {
+            var groups = new List<List<PlayerEntry>>();
+            foreach (var e in all)
+            {
+                var g = groups.FirstOrDefault(x => x[0].OnHostMachine == e.OnHostMachine && (e.OnHostMachine || x[0].Connection == e.Connection));
+                if (g == null) groups.Add(g = new List<PlayerEntry>());
+                g.Add(e);
+            }
+            return groups;
+        }
+
+        /// <summary>"DirectIp:10.0.0.5 [host's PC], 4 players": the PC's platform and ID, whose it is, how many.</summary>
+        internal static string Header(List<PlayerEntry> group) =>
+            $"{(group[0].Id.Known ? group[0].Id.ToString() : "no platform ID")}{(group[0].OnHostMachine ? " [host's PC]" : "")}, {group.Count} player{(group.Count == 1 ? "" : "s")}";
+
         internal static PlayerEntry Of(ModPlayer p) => p == null ? null : Read().FirstOrDefault(e => e.Player.Equals(p));
 
         /// <summary>

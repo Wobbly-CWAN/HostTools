@@ -20,14 +20,14 @@ Press Tab (R3 on a pad) and pick **Server**. Only the host's first player can us
 | Max players | 2 to 16, split-screen players included. Changes the running lobby. Lowering it below the player count closes joins and drops nobody |
 | Friends only | The game's own option, applied to the running lobby |
 | Close joins | Nobody new can join; everyone here stays. Opens again when the game ends |
-| Players | One page per player: kick, ban, and for a split-screen guest on another PC, drop that guest alone |
+| Players | Grouped by PC (platform and ID, the host's PC marked, player count). One page per player: kick, ban. A split-screen guest gets "Kick (only name)" and "Kick whole PC (names)"; a PC's first player gets "Kick whole PC (names)" |
 | Bans | Newest first; pick one to unban |
 | Announce | Send the announcement now, or repeat it every few minutes |
 | World | Lock the time, lock the weather |
 | Rules | Trips for staff only, the phone-box wait |
 | Log | The newest 30 actions |
 
-Kick and ban act on a **whole PC**: split-screen guests share their PC's connection and ID. Kicked players see the game's "kicked" message and can join again; banned players are refused when they try. A ban covers one platform ID on one exe: on the Steam exe it's the Steam ID, on the Crossplay exe every player (Steam players too) has an Epic ID, and on direct IP it's the IP address. So a ban made on one exe doesn't carry over to the other.
+Kick is the host's choice of scope. For a split-screen guest on another PC, **kick (only that guest)** takes just them (the rest of the PC stays and the guest can join again); **kick whole PC** takes everyone on it, which is the option for bad behaviour, since a guest shares the PC's connection and IP. A PC's first player can't leave alone, so for them both scopes take the whole PC. Ban always acts on the whole PC (guests share its ID). Kicked players see the game's "kicked" message and can join again; banned players are refused when they try. A ban covers one platform ID on one exe: on the Steam exe it's the Steam ID, on the Crossplay exe every player (Steam players too) has an Epic ID, and on direct IP it's the IP address. So a ban made on one exe doesn't carry over to the other.
 
 **Staff** for now means the players on the host's PC. A staff list comes in 1.1.
 
@@ -43,8 +43,8 @@ Open the console with F6. Commands work for the host's first player in a custom 
 
 | Command | What it does |
 |---|---|
-| `players` | Lists the players with a number, the platform ID, and host or guest marks |
-| `kick <player> [reason] [--say <message>]` | Kicks that player's PC. With `--say` the message shows on their screen first and the kick follows 4 s later. `<player>` is the number from `players`, or a name |
+| `players` | Lists the players grouped by PC: a header per PC with its platform and ID, `[host's PC]` and the player count, then the numbered players with guests marked |
+| `kick <player> [reason] [--say <message>] [--pc]` | Kicks that player: a split-screen guest leaves alone, with `--pc` their whole PC leaves, and a PC's first player always takes the PC. The reply lists who leaves. With `--say` the message shows on their PC first and the kick follows 4 s later. `<player>` is the number from `players`, or a name |
 | `ban <player> [reason] [--say <message>]` | Bans that PC's platform ID, then kicks it |
 | `unban <id>` | Lifts a ban, by ID or by the number from `bans` |
 | `bans` | Lists the bans |
@@ -52,7 +52,7 @@ Open the console with F6. Commands work for the host's first player in a custom 
 | `lock time [hour]`, `lock weather [name or number]` | Holds the time (0-24) or the weather. No value: what it is now. `lock` alone lists the weather names |
 | `unlock time`, `unlock weather` | Lets it move again. Same as `lock time off`. If another mod already has `unlock` (Cheats Menu does), use `lock ... off` |
 
-Example: `kick 3 "griefing cars" --say "Please stop crashing into people"`.
+Examples: `kick 3 "griefing cars" --say "Please stop crashing into people"` (only player 3 if they're a guest), `kick 3 griefing --pc` (their whole PC).
 
 Every setting is also reachable with the toolkit's `config` command, for example `config cwan.hosttools Server.MaxPlayers 12` or `config cwan.hosttools Announce.Message "Server restarts at 9"`.
 
@@ -65,7 +65,7 @@ All under `BepInEx/config/`:
 
 ## For other mods
 
-`HostTools.Api` (`ApiVersion` 1): `Kick`, `Ban` (a player, or a platform and ID), `Unban`, `IsBanned`, `Audit`, `ReadAudit`, and the events `PlayerKicked` and `PlayerBanned`. Platforms are `"Steam"`, `"Epic"` and `"DirectIp"`. Main thread only; nothing throws. Depend on it with `[BepInDependency("cwan.hosttools")]` and check `ApiVersion`.
+`HostTools.Api` (`ApiVersion` 1): `Kick` (whole PC, or with a `KickScope`), `Ban` (a player, or a platform and ID), `Unban`, `IsBanned`, `Audit`, `ReadAudit`, and the events `PlayerKicked` and `PlayerBanned`. Platforms are `"Steam"`, `"Epic"` and `"DirectIp"`. Main thread only; nothing throws. Depend on it with `[BepInDependency("cwan.hosttools")]` and check `ApiVersion`.
 
 ## Build
 
@@ -106,8 +106,8 @@ It builds both projects, deploys the toolkit, the test kit, Host Tools and the t
 `HostToolsNetTest/` is the same idea between two PCs, on the testing kit's network mode over direct IP (Steam exe): the host runs Host Tools and the test, the client runs the test only, so it stays a vanilla client as far as Host Tools goes. The host drives Host Tools through its console and Server menu; the client does what a player does and reads its own screen. In order:
 
 1. Cap 8; the client joins with 3 split-screen guests (5 players). Close joins (Server menu; the console has no command for it), and the console's `config ... Server.MaxPlayers 5` closing the full lobby; both open again.
-2. `players`: all 5, guests marked, one DirectIp ID (the client's address) for the client's 4 players.
-3. "Drop this guest" in the Server menu takes one remote guest, the rest stay, and the guest can join again. Then `kick <client's player 1> reason --say message`: the client shows the message, leaves about 4 s later, sees "kicked", and rejoins; the host doesn't show the message; the reason is in the audit log.
+2. `players`: all 5 grouped in 2 PCs, guests marked, one DirectIp ID (the client's address) for the client's 4 players.
+3. `kick <guest> reason --say message` takes one remote guest only: the client shows the message, the guest leaves about 4 s later, the rest stay, and the guest can join again. Then `kick <client's player 1> reason --pc --say message`: the client shows the message, leaves about 4 s later, sees "kicked", and rejoins; the host doesn't show the message; the reason is in the audit log.
 4. Phone box: the client enters the nearest one and asks for a vehicle twice (the box's own request). The first spawns; the second, within `Rules.PhoneBoxCooldown`, gets the wait banner, lets the player out and spawns nothing.
 5. `Rules.TravelStaffOnly`: the client's trip to Space gets the game's decline within 5 s and Host Tools' banner, and it stays on the island.
 6. `ban ... --say message`: message, disconnect, the rejoin refused at authentication, `unban`, and the client joins again; bans.json holds the ban in between.
