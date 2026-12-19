@@ -13,13 +13,13 @@ case "${1:-eos}" in
   *) echo "usage: $0 [eos|steam]" >&2; exit 2 ;;
 esac
 feed="$repo/local-feed"
-tk="${TK:-$feed/ModdingToolkit-ce80f52-game.dll}"
-kit="${KIT:-$feed/ModdingToolkit.Testing-ce80f52.dll}"
-dev_version=$(ls "$feed"/WobblyCWAN.ModdingToolkit.*.nupkg 2>/dev/null | sed -n 's/.*WobblyCWAN\.ModdingToolkit\.\(.*\)\.nupkg$/\1/p' | sort | tail -1)
-[ -n "$dev_version" ] || { echo "No toolkit package in $feed (link the local feed there, see the README)." >&2; exit 1; }
+tk="${TK:-$feed/ModdingToolkit-v047-release.dll}"
+kit="${KIT:-$feed/ModdingToolkit.Testing-v047.dll}"
+# Host Tools builds against the toolkit release on nuget.org; TOOLKIT_DEV=<0.x.y-dev.stamp> uses a dev package from the local feed.
+pkg=(); [ -n "${TOOLKIT_DEV:-}" ] && pkg=(-p:ToolkitVersion="$TOOLKIT_DEV" -p:RestoreConfigFile="$repo/NuGet.dev.Config")
 : "${WINHOST:?set WINHOST in local.env}" "${GAME_REF_COPY:?set GAME_REF_COPY in local.env}" "${WIN_RUNNER:?set WIN_RUNNER in local.env}"
 
-(cd "$repo" && dotnet build HostTools/HostTools.csproj -c Release -p:ToolkitVersion="$dev_version" -p:RestoreConfigFile="$repo/NuGet.dev.Config") > /tmp/hosttools-build.log 2>&1 \
+(cd "$repo" && dotnet build HostTools/HostTools.csproj -c Release ${pkg[@]+"${pkg[@]}"}) > /tmp/hosttools-build.log 2>&1 \
   || { echo "Host Tools build failed, see /tmp/hosttools-build.log" >&2; exit 1; }
 (cd "$repo" && dotnet build HostToolsSelfTest/HostToolsSelfTest.csproj -c Release -p:WobblyLifeDir="$GAME_REF_COPY" -p:ToolkitDll="$tk" -p:KitDll="$kit") > /tmp/hosttools-selftest-build.log 2>&1 \
   || { echo "Self-test build failed, see /tmp/hosttools-selftest-build.log" >&2; exit 1; }

@@ -414,9 +414,9 @@ namespace HostToolsSelfTest
             yield return Frames(3);
             var rows = KitProbe.Rows(null);
             string all = string.Join(" | ", rows.Select(r => $"{r.Kind}:{r.Label}"));
-            Check("the window has Host Tools' section: header, Max players slider, Friends only checkbox, then Start",
+            Check("the window has Host Tools' section: header, Max players slider, Friends only checkbox, and Start in the footer",
                 rows.Any(r => r.Kind == "header" && r.Label == "Host Tools") && rows.Any(r => r.Kind == "slider" && r.Label == "Max players")
-                && rows.Any(r => r.Kind == "checkbox" && r.Label == "Friends only") && rows.Any(r => r.Kind == "button" && r.Label == "Start"), all);
+                && rows.Any(r => r.Kind == "checkbox" && r.Label == "Friends only") && rows.Any(r => r.Kind == "footer" && r.Label == "Start" && r.Enabled), all);
             KitProbe.Slide(null, "Max players", TestCap);
             yield return Frames(6);
             Check($"the Max players slider sets the config ({Settings0Cap} -> {TestCap})", HostToolsSetting<int>("Server", "MaxPlayers") == TestCap,

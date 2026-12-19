@@ -86,11 +86,11 @@ dotnet build HostTools/HostTools.csproj -c Release
 
 The game's types come from the `WobblyLife.GameLibs` package (the Steam exe's). Anything private, and everything only the Crossplay exe has, is reached by reflection, so one DLL runs on both exes.
 
-**Toolkit dev builds.** Until ModdingToolkit 0.4.7 is on nuget.org, build against a dev package from a local folder. Link the folder as `local-feed` in the repo root (gitignored), then pass its version and `NuGet.dev.Config`, which adds that folder for the toolkit package only:
+**Toolkit dev builds.** To build against a toolkit that isn't on nuget.org yet, link a folder holding its dev package as `local-feed` in the repo root (gitignored), then pass its version and `NuGet.dev.Config`, which adds that folder for the toolkit package only:
 
 ```
-ln -s <folder with WobblyCWAN.ModdingToolkit.0.4.7-dev.*.nupkg> local-feed
-dotnet build HostTools/HostTools.csproj -c Release -p:ToolkitVersion=0.4.7-dev.20261218172953 -p:RestoreConfigFile=$PWD/NuGet.dev.Config
+ln -s <folder with WobblyCWAN.ModdingToolkit.<version>-dev.*.nupkg> local-feed
+dotnet build HostTools/HostTools.csproj -c Release -p:ToolkitVersion=<version>-dev.<stamp> -p:RestoreConfigFile=$PWD/NuGet.dev.Config
 ```
 
 `-p:RestoreAdditionalProjectSources` alone doesn't work here: the package source mapping in `NuGet.Config` sends every package to nuget.org (NU1102).
@@ -108,7 +108,7 @@ HostToolsSelfTest/run.sh eos      # Wobbly Life_EOS.exe (Crossplay)
 HostToolsSelfTest/run.sh steam    # Wobbly Life.exe
 ```
 
-It builds both projects, deploys the toolkit, the test kit, Host Tools and the test to the laptop's test copy, runs the game until the `RESULT` line, and puts the copy back. The test's own build needs `-p:WobblyLifeDir=<a game copy with Wobbly Life_EOS_Data>`; the toolkit and kit DLLs default to `local-feed/`.
+It builds both projects, deploys the toolkit, the test kit, Host Tools and the test to the laptop's test copy, runs the game until the `RESULT` line, and puts the copy back. The test's own build needs `-p:WobblyLifeDir=<a game copy with Wobbly Life_EOS_Data>`; the toolkit and kit DLLs default to `local-feed/` (the 0.4.7 release DLL and a test kit built from the `v0.4.7` tag; `TK=` and `KIT=` override them). Host Tools itself builds against the nuget.org release; `TOOLKIT_DEV=<dev version>` uses a dev package from `local-feed/` instead.
 
 ### Two-PC test
 
