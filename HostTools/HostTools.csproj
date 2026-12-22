@@ -16,7 +16,7 @@
     <!-- A toolkit build that isn't on nuget.org yet: -p:ToolkitVersion=<version>-dev.<stamp> -p:RestoreConfigFile=$PWD/NuGet.dev.Config
          with the feed linked as local-feed/ (README, "Build"). RestoreAdditionalProjectSources alone fails with NU1102:
          packageSourceMapping sends every package to nuget.org. -->
-    <ToolkitVersion Condition="'$(ToolkitVersion)' == ''">0.4.7</ToolkitVersion>
+    <ToolkitVersion Condition="'$(ToolkitVersion)' == ''">0.4.8</ToolkitVersion>
   </PropertyGroup>
 
   <ItemGroup>

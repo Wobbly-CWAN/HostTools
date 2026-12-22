@@ -108,7 +108,17 @@ HostToolsSelfTest/run.sh eos      # Wobbly Life_EOS.exe (Crossplay)
 HostToolsSelfTest/run.sh steam    # Wobbly Life.exe
 ```
 
-It builds both projects, deploys the toolkit, the test kit, Host Tools and the test to the laptop's test copy, runs the game until the `RESULT` line, and puts the copy back. The test's own build needs `-p:WobblyLifeDir=<a game copy with Wobbly Life_EOS_Data>`; the toolkit and kit DLLs default to `local-feed/` (the 0.4.7 release DLL and a test kit built from the `v0.4.7` tag; `TK=` and `KIT=` override them). Host Tools itself builds against the nuget.org release; `TOOLKIT_DEV=<dev version>` uses a dev package from `local-feed/` instead.
+It builds both projects, deploys the toolkit, the test kit, Host Tools and the test to the laptop's test copy, runs the game until the `RESULT` line, and puts the copy back. The test's own build needs `-p:WobblyLifeDir=<a game copy with Wobbly Life_EOS_Data>`; the toolkit and kit DLLs default to `local-feed/` (the 0.4.8 release DLL and a test kit built from the `v0.4.8` tag; `TK=` and `KIT=` override them). Host Tools itself builds against the nuget.org release; `TOOLKIT_DEV=<dev version>` uses a dev package from `local-feed/` instead.
+
+**Desktop.** The same test runs on a Linux PC under Proton with the toolkit's `tools/selftest/run.sh`, from the ModdingToolkit repo, with Steam logged on. Build Host Tools and the test first (`HostToolsSelfTest.csproj` with the same `-p:ToolkitDll` and `-p:KitDll` as the two DLLs deployed here). Run it once for `"Wobbly Life_EOS.exe"` and once for `"Wobbly Life.exe"`:
+
+```
+flock -o /tmp/wobbly-life-selftest.lock env LOCK=/tmp/wobbly-life-selftest.hosttools-inner.lock \
+  TK=<toolkit release dll> KIT=<test kit dll> PLUGINS="HostTools=<repo>/HostTools/bin/Release/net472/HostTools.dll" \
+  tools/selftest/run.sh cwan.hosttools.selftest <repo>/HostToolsSelfTest/bin/Release/net472/HostToolsSelfTest.dll "Wobbly Life_EOS.exe"
+```
+
+The outer `flock` queues behind other game runs on the same PC; the runner gets its own inner lock.
 
 ### Two-PC test
 
