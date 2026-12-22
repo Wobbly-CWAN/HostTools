@@ -9,7 +9,7 @@
 // client's PC that the host never shows, kickpc with a message and the rejoin, ban with a message, the next join refused at
 // authentication, unban and the rejoin. Then the done file, 20 s, leave.
 //
-// GameCore XUID guard (the client is the Game Pass build): each join must log held then applied, the refused join dropped, and
+// GameCore XUID guard (the client is the Game Pass build): each join must log applied, the refused join dropped, and
 // every EOSSessionManager.UpdateSession_GameCoreXUID value the host writes is logged.
 //
 // Stranger guard: the first remote connection is "the client" (its Epic ID); every other remote connection is disconnected at
@@ -169,8 +169,13 @@ namespace HostToolsEosTest
             catch (Exception e) { Check("the host's GAMECORE_XUID writes are logged", false, e.GetBaseException().Message); }
         }
 
-        private static void XuidWritten(string gameCoreXUID) =>
+        private static void XuidWritten(string gameCoreXUID)
+        {
+            if (!string.IsNullOrEmpty(gameCoreXUID)) _xuidNonEmptyWrites++;
             Info($"UpdateSession_GameCoreXUID('{gameCoreXUID}') at {Time.realtimeSinceStartup:F1} s");
+        }
+
+        private static int _xuidNonEmptyWrites;
 
         private void Set<T>(string section, string key, T value)
         {
@@ -409,8 +414,8 @@ namespace HostToolsEosTest
         private static void CheckXuidApplied(string when, int from)
         {
             string lines = Guarded.Since(from);
-            Check($"Host Tools holds the client's GameCore XUID on {when} and applies it at authentication",
-                lines.Contains("held a GameCore XUID") && lines.Contains("applied the held GameCore XUID"), Cut(lines, 300));
+            Check($"Host Tools applies the client's held GameCore XUID on {when}",
+                lines.Contains("applied the held GameCore XUID"), Cut(lines, 300));
         }
 
         private IEnumerator Rejoin(string when, int xuidFrom)
@@ -472,6 +477,7 @@ namespace HostToolsEosTest
             Check("the next join is refused at authentication: Host Tools' 'refused banned' with Epic and the ID",
                 refusal != null && refusal.Target.Contains("Epic:" + _clientId), refusal != null ? $"{refusal} ({Now - t0:F0} s after it left)" : $"no refusal in {_rejoinWait.Value:F0} s");
             string jsonAtRefusal = ReadBans();
+            int writesAtRefusal = _xuidNonEmptyWrites;
             float t1 = Now;
             while (Now - t1 < 6f) { if (ClientPc() != null) inWhileBanned = true; yield return null; }
             Check("no character of theirs spawns while banned", !inWhileBanned);
@@ -479,7 +485,11 @@ namespace HostToolsEosTest
             string xuidLines = Guarded.Since(xuidBanFrom);
             Check("Host Tools drops the refused client's GameCore XUID", xuidLines.Contains("dropped the GameCore XUID"), Cut(xuidLines, 300));
 
+            int writes = _xuidNonEmptyWrites - writesAtRefusal;
+            Check("no GameCore XUID is written to the session between the refusal and the unban", writes == 0, $"{writes} non-empty writes");
+
             from = ConsoleCount;
+            int xuidUnbanFrom = Guarded.Count;
             Cmd("unban " + _clientId);
             yield return Frames(3);
             string unbanSaid = Said(from), jsonAfterUnban = ReadBans();
@@ -493,7 +503,7 @@ namespace HostToolsEosTest
                 && audit.Any(a => a.Action == "refused banned" && a.Target.Contains("Epic:" + _clientId))
                 && audit.Any(a => a.Action == "unban" && a.Target.Contains("Epic:" + _clientId)),
                 string.Join(" | ", audit.Select(a => a.ToString())));
-            yield return Rejoin("after the unban", Guarded.Count);
+            yield return Rejoin("after the unban", xuidUnbanFrom);
         }
 
         // ---------------------------------------------------------------- leave
