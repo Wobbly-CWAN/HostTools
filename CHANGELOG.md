@@ -10,6 +10,7 @@ Needs ModdingToolkit 0.4.7. Game 1.2, both exes (Steam and Crossplay).
 - Close joins, friends only, and the player count, on a "Server" entry in the Tab menu (the host's first player).
 - Players list with each PC's platform ID (Steam ID, Epic ID on the Crossplay exe, IP address on direct IP). The list is grouped by PC (platform and ID, the host's PC marked, player count). Kick takes a scope, the host's choice: only a split-screen guest, or the whole PC (the first player of a PC always takes the PC). Ban acts on the whole PC.
 - Kick and ban take a reason (audit log) and a message (a banner on that PC only, then the kick or guest drop 4 s later): two fields on the player's page, or the console's `--say`. Console `kickpc` kicks the whole PC. The audit log says the scope (`kick player`, `kick pc`) and who left. Bans live in `BepInEx/config/HostTools/bans.json` and are refused when the player tries to join again.
+- Crossplay exe: a refused Game Pass join (a banned player) no longer blocks later Game Pass joins with "server no longer available": the player's Xbox ID reaches the session only after authentication.
 - Announcements: send now, or repeat every N minutes.
 - Rules: trips to Space and the Arcade for staff only (the host's own players for now), with a banner telling the refused player why; a phone box can't spawn a vehicle for another PC's player, and each player waits between vehicles.
 - Time and weather locks that hold through sleeping.

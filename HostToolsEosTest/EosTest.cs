@@ -9,6 +9,9 @@
 // client's PC that the host never shows, kickpc with a message and the rejoin, ban with a message, the next join refused at
 // authentication, unban and the rejoin. Then the done file, 20 s, leave.
 //
+// GameCore XUID guard (the client is the Game Pass build): each join must log held then applied, the refused join dropped, and
+// every EOSSessionManager.UpdateSession_GameCoreXUID value the host writes is logged.
+//
 // Stranger guard: the first remote connection is "the client" (its Epic ID); every other remote connection is disconnected at
 // once (never the host's own), and joins are closed with Host Tools while no rejoin is expected.
 //
@@ -24,6 +27,7 @@ using System.Text.RegularExpressions;
 using BepInEx;
 using BepInEx.Bootstrap;
 using BepInEx.Configuration;
+using BepInEx.Logging;
 using HarmonyLib;
 using HawkNetworking;
 using IngameDebugConsole;
@@ -53,6 +57,8 @@ namespace HostToolsEosTest
         private static readonly List<(float at, string text)> Banners = new List<(float, string)>();
         private static readonly List<string> Errors = new List<string>();
         private static readonly HashSet<string> LoggedOnce = new HashSet<string>();
+        private static readonly GuardLog Guarded = new GuardLog();
+        private Harmony _xuidLogger;
 
         private ConfigFile _cfg;
         private readonly Dictionary<ConfigEntryBase, object> _saved = new Dictionary<ConfigEntryBase, object>();
@@ -135,6 +141,10 @@ namespace HostToolsEosTest
             Check("this is the Crossplay exe (EOSSessionManager is there)", crossplayExe);
             if (!crossplayExe) return false;
             foreach (var g in ModPatches.Of(pi.Instance)) Check($"patch group '{g.Name}' is on", g.Active, g.Error ?? "");
+            Check("Host Tools has the patch group 'GameCore XUID guard'", ModPatches.Of(pi.Instance).Any(g => g.Name == "GameCore XUID guard"));
+            Guarded.Source = pi.Metadata.Name;
+            BepInEx.Logging.Logger.Listeners.Add(Guarded);
+            LogXuidWrites();
             try { BackUpHostToolsFiles(); }
             catch (Exception e) { Check("bans.json and the audit log are backed up", false, e.Message); return false; }   // nothing runs without the backup
             Set("Dev", "TreatEveryHostAsCustom", true);
@@ -146,6 +156,22 @@ namespace HostToolsEosTest
             return true;
         }
 
+        /// <summary>Logs every value the host writes into the session's GAMECORE_XUID.</summary>
+        private void LogXuidWrites()
+        {
+            try
+            {
+                var m = AccessTools.Method(AccessTools.TypeByName("EOSSessionManager"), "UpdateSession_GameCoreXUID");
+                _xuidLogger = new Harmony(Guid + ".xuid");
+                _xuidLogger.Patch(m, postfix: new HarmonyMethod(typeof(EosTest), nameof(XuidWritten)));
+                Check("the host's GAMECORE_XUID writes are logged", true);
+            }
+            catch (Exception e) { Check("the host's GAMECORE_XUID writes are logged", false, e.GetBaseException().Message); }
+        }
+
+        private static void XuidWritten(string gameCoreXUID) =>
+            Info($"UpdateSession_GameCoreXUID('{gameCoreXUID}') at {Time.realtimeSinceStartup:F1} s");
+
         private void Set<T>(string section, string key, T value)
         {
             if (!_cfg.TryGetEntry<T>(section, key, out var e)) { Check($"Host Tools has the setting {section}.{key}", false); return; }
@@ -156,6 +182,8 @@ namespace HostToolsEosTest
         protected override void Restore()
         {
             _guarding = false;
+            try { BepInEx.Logging.Logger.Listeners.Remove(Guarded); _xuidLogger?.UnpatchSelf(); }
+            catch (Exception e) { Info("removing the XUID logging failed: " + e.Message); }
             try { WriteDone(); } catch (Exception e) { Info("writing the done file failed: " + e.Message); }
             try { if (_onKicked != null) HostTools.Api.PlayerKicked -= _onKicked; if (_onBanned != null) HostTools.Api.PlayerBanned -= _onBanned; }
             catch (Exception e) { Info("unwatching Host Tools' events failed: " + e.Message); }
@@ -291,6 +319,7 @@ namespace HostToolsEosTest
                 $"{o.Seconds:F0} s; client {_clientId ?? "none"}; strangers turned away {_strangers.Count}");
             if (!o.Ok) yield break;
             yield return Settle("the first join");
+            CheckXuidApplied("the first join", 0);
             yield return Shot("client-in");
             SetJoinsClosed(true, "the client is in; no join expected until the kick");
         }
@@ -359,6 +388,7 @@ namespace HostToolsEosTest
             const string reason = "eostest kick reason", msg = "Host Tools test: please step out for a moment";
             int ev = _events.Count, from = ConsoleCount;
             var mark = DateTime.UtcNow.AddSeconds(-1);
+            int xuidFrom = Guarded.Count;
             Cmd($"kickpc {first.Number} \"{reason}\" --say \"{msg}\"");
             float kickAt = Now;
             var gone = new Outcome();
@@ -373,10 +403,17 @@ namespace HostToolsEosTest
                 audit.Any(a => a.Action == "kick pc" && a.Target.Contains("Epic:" + _clientId) && a.Reason == reason), string.Join(" | ", audit.Select(a => a.ToString())));
             Check("Api.PlayerKicked fires with Epic, the ID and the reason", _events.Skip(ev).Any(e => e.StartsWith($"kicked|Epic:{_clientId}|{reason}|")),
                 string.Join(" | ", _events.Skip(ev)));
-            yield return Rejoin("after the kick");
+            yield return Rejoin("after the kick", xuidFrom);
         }
 
-        private IEnumerator Rejoin(string when)
+        private static void CheckXuidApplied(string when, int from)
+        {
+            string lines = Guarded.Since(from);
+            Check($"Host Tools holds the client's GameCore XUID on {when} and applies it at authentication",
+                lines.Contains("held a GameCore XUID") && lines.Contains("applied the held GameCore XUID"), Cut(lines, 300));
+        }
+
+        private IEnumerator Rejoin(string when, int xuidFrom)
         {
             int strangers = _strangers.Count;
             var back = new Outcome();
@@ -385,6 +422,7 @@ namespace HostToolsEosTest
                 $"{back.Seconds:F0} s; other IDs turned away meanwhile: {(_strangers.Count > strangers ? string.Join(", ", _strangers.Skip(strangers)) : "none")}");
             if (!back.Ok) yield break;
             yield return Settle("the rejoin " + when);
+            CheckXuidApplied("the rejoin " + when, xuidFrom);
             SetJoinsClosed(true, "the client is back; no join expected for now");
         }
 
@@ -400,6 +438,7 @@ namespace HostToolsEosTest
             const string reason = "eostest ban reason", msg = "Host Tools test: you are banned for a moment";
             int ev = _events.Count, from = ConsoleCount;
             var mark = DateTime.UtcNow.AddSeconds(-1);
+            int xuidBanFrom = Guarded.Count;
             Cmd($"ban {first.Number} \"{reason}\" --say \"{msg}\"");
             float banAt = Now;
             string jsonAfterBan = ReadBans();
@@ -437,6 +476,8 @@ namespace HostToolsEosTest
             while (Now - t1 < 6f) { if (ClientPc() != null) inWhileBanned = true; yield return null; }
             Check("no character of theirs spawns while banned", !inWhileBanned);
             Check("bans.json still holds the ban at the refusal", jsonAtRefusal.Contains("\"" + _clientId + "\""), Cut(jsonAtRefusal, 200));
+            string xuidLines = Guarded.Since(xuidBanFrom);
+            Check("Host Tools drops the refused client's GameCore XUID", xuidLines.Contains("dropped the GameCore XUID"), Cut(xuidLines, 300));
 
             from = ConsoleCount;
             Cmd("unban " + _clientId);
@@ -452,7 +493,7 @@ namespace HostToolsEosTest
                 && audit.Any(a => a.Action == "refused banned" && a.Target.Contains("Epic:" + _clientId))
                 && audit.Any(a => a.Action == "unban" && a.Target.Contains("Epic:" + _clientId)),
                 string.Join(" | ", audit.Select(a => a.ToString())));
-            yield return Rejoin("after the unban");
+            yield return Rejoin("after the unban", Guarded.Count);
         }
 
         // ---------------------------------------------------------------- leave
@@ -666,6 +707,26 @@ namespace HostToolsEosTest
         {
             try { return File.Exists(BansPath) ? File.ReadAllText(BansPath) : ""; }
             catch (Exception e) { return "(unreadable: " + e.Message + ")"; }
+        }
+
+        // ================================================================== GameCore XUID guard
+
+        /// <summary>Host Tools' own log lines about GameCore XUIDs (BepInEx log, which Unity's log callback doesn't see).</summary>
+        private sealed class GuardLog : ILogListener
+        {
+            private readonly List<string> _lines = new List<string>();
+            public string Source;
+
+            public void LogEvent(object sender, LogEventArgs e)
+            {
+                string text = e.Data?.ToString();
+                if (text == null || e.Source.SourceName != Source || !text.Contains("GameCore XUID")) return;
+                lock (_lines) _lines.Add(text);
+            }
+
+            public int Count { get { lock (_lines) return _lines.Count; } }
+            public string Since(int from) { lock (_lines) return string.Join(" | ", _lines.Skip(from)); }
+            public void Dispose() { }
         }
 
         // ================================================================== banners

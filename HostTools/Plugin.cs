@@ -38,6 +38,7 @@ namespace HostTools
             Cap.Init(this);
             LobbyName.Init(this);
             Bans.Init(this);
+            GameCoreXuidGuard.Init(this);
             TravelRule.Init(this);
             PhoneBoxRule.Init(this);
             WorldLocks.Init(this);
@@ -80,6 +81,7 @@ namespace HostTools
             LobbyName.Reset();
             ServerMenu.ForgetDrafts();
             Moderation.ForgetPending();
+            GameCoreXuidGuard.Reset();
             PhoneBoxRule.Reset();
             TravelRule.Reset();
         }
