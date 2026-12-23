@@ -6,7 +6,8 @@
 // (KitProbe) where the console has no command, and its public API for reading back (audit log, ban state, events). The
 // client does what a vanilla player does (split-screen guests, the phone box's own request, the game's travel request,
 // joining by IP) and reads what its screen shows. Cases, in order (CasesCs):
-//   1 cap and joins   2 roster   3 kick one guest, kick a PC with a message   4 phone box   5 travel rule   6 ban (last)
+//   1 cap and joins   2 roster   3 kick one guest, kick a PC with a message   4 phone box   5 travel rule   6 ban
+//   7 and 8, only with Cheats Menu on both PCs: locks and the travel rule against it, its spawn during the phone-box wait
 // then the kit's leave. Kick and ban leave and rejoin inside one client step: the kit fails a client that drops its
 // connection between steps.
 //
@@ -64,7 +65,7 @@ namespace HostToolsNetTest
 
         public NetTest()
         {
-            _only = BindConfig("NetTest", "Only", "", "Run only these cases (comma-separated numbers 1-6; empty: all). Later cases expect the earlier ones' state, so pick from the start.");
+            _only = BindConfig("NetTest", "Only", "", "Run only these cases (comma-separated numbers 1-8; empty: all). Later cases expect the earlier ones' state, so pick from the start.");
         }
 
         protected override IEnumerator WorldChecks() { yield break; }   // network mode only
