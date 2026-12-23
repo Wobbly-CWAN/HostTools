@@ -352,6 +352,7 @@ namespace HostToolsSelfTest
             Check("the audit line says how the last kick ended and what was typed",
                 audited.Count > 0 && audited[0].Reason.StartsWith("Error: No player 'nobody-here'") && audited[0].Reason.EndsWith("| kick nobody-here \"a, b\""),
                 audited.Count > 0 ? audited[0].Reason : "no entry");
+            Check("a kick of your own PC is audited as refused", audited.Count == 4 && audited[3].Reason.StartsWith("Refused: "), audited.Count == 4 ? audited[3].Reason : "count " + audited.Count);
             yield return Answers("lock", "lock time");          // usage and the weather list
             var mod = Net.LocalPlayers.FirstOrDefault();
             Check("the API refuses to kick the host's own player", mod != null && HostTools.Api.Kick(mod, "test") == HostTools.Api.Result.OwnMachine);

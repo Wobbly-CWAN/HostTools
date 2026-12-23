@@ -11,13 +11,31 @@ namespace HostTools
     /// the reason goes to the audit log and the API; the message shows as a banner on that machine only. The banner and the
     /// disconnect are the toolkit's (<see cref="ModPlayer.Disconnect"/>: banner on that PC, then the disconnect
     /// <see cref="MessageSeconds"/> later, at once without a message; the guest drop works on Mono hosts). The scope, the two
-    /// texts, the audit and the events are Host Tools'. Never the host's own connection.
+    /// texts, the audit and the events are Host Tools'. Never the host's own connection. Other mods' disconnects are audited
+    /// from <see cref="Net.Disconnecting"/>.
     /// </summary>
     internal static class Moderation
     {
         internal const float MessageSeconds = 4f;
         // Who is on the way out, for "[being kicked]": PCs by connection, split-screen guests by network ID, until the time given.
         private static readonly Dictionary<uint, float> LeavingPc = new Dictionary<uint, float>(), LeavingGuest = new Dictionary<uint, float>();
+
+        internal static void Init() => Net.Disconnecting += OnDisconnecting;
+
+        // A kick another mod started through ModPlayer.Disconnect. Host Tools' own (Kick, Ban, BanId, and Api.Kick from other mods,
+        // which goes through them) wrote their line already, so they're skipped by mod.
+        private static void OnDisconnecting(ModDisconnecting d) => ModSafe.Run(HostToolsPlugin.Instance, "kick audit", () =>
+        {
+            if (d == null || d.Player == null || ReferenceEquals(d.Mod, HostToolsPlugin.Instance) || !CustomSession.Active) return;
+            string by = (d.Mod?.Info?.Metadata?.Name ?? d.Mod?.Info?.Metadata?.GUID ?? "a mod") + " (mod)";
+            var e = Roster.Of(d.Player);   // null when the player left at once (no message)
+            string target = d.OnlyThisPlayer
+                ? (e != null ? Target(e) : d.Player.Name) + " (only this guest leaves)"
+                : (e != null ? $"{Names(Leaving(e, Api.KickScope.Pc, out _))} {e.Id}" : d.Player.Name) + " (whole PC leaves)";
+            if (d.OnlyThisPlayer) Mark(LeavingGuest, d.Player.NetworkId, d.Message);
+            else Mark(LeavingPc, d.Player.ConnectionId, d.Message);
+            AuditLog.Write(by, d.OnlyThisPlayer ? "kick player" : "kick pc", target, d.Message ?? "");
+        });
 
         internal static Api.Result Check(PlayerEntry e)
         {

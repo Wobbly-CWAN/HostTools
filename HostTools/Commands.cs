@@ -54,9 +54,16 @@ namespace HostTools
 
         internal static bool Host(ConsoleCall c)
         {
-            if (!Session.IsOnlineHost) { c.Error("Only the host of an online game can do that."); return false; }
-            if (!CustomSession.Active) { c.Error(Texts.Of(Api.Result.NotCustomSession)); return false; }
+            if (!Session.IsOnlineHost) { c.Refuse("Only the host of an online game can do that."); return false; }
+            if (!CustomSession.Active) { c.Refuse(Texts.Of(Api.Result.NotCustomSession)); return false; }
             return true;
+        }
+
+        // Rules (not the host, not a custom game, the host's own PC) refuse; anything else is an error.
+        private static void Fail(ConsoleCall c, Api.Result r)
+        {
+            if (r == Api.Result.NotHost || r == Api.Result.NotCustomSession || r == Api.Result.OwnMachine) c.Refuse(Texts.Of(r));
+            else c.Error(Texts.Of(r));
         }
 
         private static string Actor(ConsoleCall c) => CommandAudit.ActorOf(c.Player, c.From != null);
@@ -114,12 +121,12 @@ namespace HostTools
             if (ban)
             {
                 var rb = Moderation.Ban(e, reason, message, Actor(c));
-                if (rb != Api.Result.Done) { c.Error(Texts.Of(rb)); return; }
+                if (rb != Api.Result.Done) { Fail(c, rb); return; }
                 c.Reply($"Banned {e.Name} ({e.Id}); their PC leaves {when}: {Moderation.Names(leaving)}.");
                 return;
             }
             var r = Moderation.Kick(e, scope, reason, message, Actor(c));
-            if (r != Api.Result.Done) { c.Error(Texts.Of(r)); return; }
+            if (r != Api.Result.Done) { Fail(c, r); return; }
             string note = scope == Api.KickScope.Player && effective == Api.KickScope.Pc
                 ? $" {e.Name} is their PC's first player and can't leave alone, so the whole PC goes." : "";
             c.Reply(effective == Api.KickScope.Player
