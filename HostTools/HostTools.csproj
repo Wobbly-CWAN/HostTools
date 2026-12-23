@@ -15,7 +15,7 @@
     <NoWarn>$(NoWarn);1591</NoWarn>
     <!-- The toolkit this builds against. A dev pin restores from local-feed/ by itself (below), so a plain dotnet build works;
          -p:ToolkitVersion=<version> still overrides (README, "Build"). -->
-    <ToolkitVersion Condition="'$(ToolkitVersion)' == ''">0.4.10-dev.20261223130649</ToolkitVersion>
+    <ToolkitVersion Condition="'$(ToolkitVersion)' == ''">0.4.10-dev.20261223132521</ToolkitVersion>
     <!-- A dev toolkit restores from local-feed/ (a link to scratch/local-feed, gitignored) through NuGet.dev.Config. -->
     <RestoreConfigFile Condition="'$(RestoreConfigFile)' == '' And $(ToolkitVersion.Contains('-dev.'))">$(MSBuildThisFileDirectory)../NuGet.dev.Config</RestoreConfigFile>
   </PropertyGroup>
