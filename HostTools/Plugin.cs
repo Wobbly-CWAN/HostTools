@@ -13,7 +13,7 @@ namespace HostTools
     /// vanilla (D86).
     /// </summary>
     [BepInPlugin(MyPluginInfo.PLUGIN_GUID, MyPluginInfo.PLUGIN_NAME, MyPluginInfo.PLUGIN_VERSION)]
-    [BepInDependency("cwan.moddingtoolkit", "0.4.7")]
+    [BepInDependency("cwan.moddingtoolkit", "0.4.10")]
     [ModNetwork(NetworkSide.Host)]
     [TestedGameVersions("1.2.0.0")]
     public sealed class HostToolsPlugin : ToolkitMod

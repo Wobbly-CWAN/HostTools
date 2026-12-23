@@ -13,10 +13,10 @@ case "${1:-eos}" in
   *) echo "usage: $0 [eos|steam]" >&2; exit 2 ;;
 esac
 feed="$repo/local-feed"
-tk="${TK:-$feed/ModdingToolkit-v048-release.dll}"
-kit="${KIT:-$feed/ModdingToolkit.Testing-v048.dll}"
-# Host Tools builds against the toolkit release on nuget.org; TOOLKIT_DEV=<0.x.y-dev.stamp> uses a dev package from the local feed.
-pkg=(); [ -n "${TOOLKIT_DEV:-}" ] && pkg=(-p:ToolkitVersion="$TOOLKIT_DEV" -p:RestoreConfigFile="$repo/NuGet.dev.Config")
+tk="${TK:-$feed/ModdingToolkit-32eb0c2-game.dll}"
+kit="${KIT:-$feed/ModdingToolkit.Testing-32eb0c2.dll}"
+# The HostTools csproj pins the dev pack; TOOLKIT_DEV=<version> overrides it.
+pkg=(); [ -n "${TOOLKIT_DEV:-}" ] && pkg=(-p:ToolkitVersion="$TOOLKIT_DEV")
 : "${WINHOST:?set WINHOST in local.env}" "${GAME_REF_COPY:?set GAME_REF_COPY in local.env}" "${WIN_RUNNER:?set WIN_RUNNER in local.env}"
 
 (cd "$repo" && dotnet build HostTools/HostTools.csproj -c Release ${pkg[@]+"${pkg[@]}"}) > /tmp/hosttools-build.log 2>&1 \

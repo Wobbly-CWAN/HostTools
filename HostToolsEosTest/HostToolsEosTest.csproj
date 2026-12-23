@@ -15,8 +15,8 @@
     <!-- The Crossplay exe's game files, read only and NOT publicized: a private game member is a compile error here, so
          everything private (and every EOS type) goes through reflection and nothing fails at JIT time in game. -->
     <GameManaged>$(WobblyLifeDir)/Wobbly Life_EOS_Data/Managed</GameManaged>
-    <ToolkitDll Condition="'$(ToolkitDll)' == ''">$(MSBuildThisFileDirectory)../local-feed/ModdingToolkit-v048-release.dll</ToolkitDll>
-    <KitDll Condition="'$(KitDll)' == ''">$(MSBuildThisFileDirectory)../local-feed/ModdingToolkit.Testing-v048.dll</KitDll>
+    <ToolkitDll Condition="'$(ToolkitDll)' == ''">$(MSBuildThisFileDirectory)../local-feed/ModdingToolkit-32eb0c2-game.dll</ToolkitDll>
+    <KitDll Condition="'$(KitDll)' == ''">$(MSBuildThisFileDirectory)../local-feed/ModdingToolkit.Testing-32eb0c2.dll</KitDll>
     <HostToolsDll Condition="'$(HostToolsDll)' == ''">$(MSBuildThisFileDirectory)../HostTools/bin/Release/net472/HostTools.dll</HostToolsDll>
   </PropertyGroup>
 
