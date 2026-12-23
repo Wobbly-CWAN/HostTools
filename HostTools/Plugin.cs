@@ -48,6 +48,7 @@ namespace HostTools
             ServerWindow.Init(this);
             HostSetup.Init(this);
             Commands.Init(this);
+            MoneyCommand.Init(this);
             Policy.Init(this);
             CommandAudit.Init();
             Session.Started += OnSessionStarted;

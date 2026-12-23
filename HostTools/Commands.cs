@@ -52,7 +52,7 @@ namespace HostTools
             if (!ModConsole.Add(_plugin, cmd)) HostToolsPlugin.L.LogWarning($"Console: the command \"{name}\" couldn't be added (another mod has it).");
         }
 
-        private static bool Host(ConsoleCall c)
+        internal static bool Host(ConsoleCall c)
         {
             if (!Session.IsOnlineHost) { c.Error("Only the host of an online game can do that."); return false; }
             if (!CustomSession.Active) { c.Error(Texts.Of(Api.Result.NotCustomSession)); return false; }
