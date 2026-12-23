@@ -25,6 +25,7 @@ namespace HostTools
         protected override bool AutoPatch => false;
 
         private float _nextSlowTick;
+        private int _localPlayers = -1;
 
         private void Awake()
         {
@@ -47,6 +48,7 @@ namespace HostTools
             ServerWindow.Init(this);
             HostSetup.Init(this);
             Commands.Init(this);
+            Policy.Init(this);
             Session.Started += OnSessionStarted;
             Session.Ended += OnSessionEnded;
             L.LogInfo($"Host Tools {MyPluginInfo.PLUGIN_VERSION} ready. Rules apply in games started from Custom Game only"
@@ -60,6 +62,9 @@ namespace HostTools
             if (Time.unscaledTime < _nextSlowTick) return;
             _nextSlowTick = Time.unscaledTime + 0.5f;
             if (!CustomSession.Active) return;
+            // Staff changes when a split-screen player joins or leaves the host's PC.
+            int lp = Net.LocalPlayers.Count;
+            if (lp != _localPlayers) { _localPlayers = lp; ModPermissions.Refresh(); }
             ModSafe.Run(this, "joins", Joins.Recompute);
             ModSafe.Run(this, "world locks", WorldLocks.Enforce);
             ModSafe.Run(this, "lobby name", LobbyName.Tick);
@@ -68,6 +73,7 @@ namespace HostTools
 
         private void OnSessionStarted()
         {
+            ModPermissions.Refresh();
             if (!CustomSession.Active) return;
             L.LogInfo($"Custom session started: max players {Cap.CurrentCap()}.");
             AuditLog.Write("host", "session start", "", $"max players {Cap.CurrentCap()}");
@@ -76,6 +82,7 @@ namespace HostTools
 
         private void OnSessionEnded()
         {
+            ModPermissions.Refresh();
             ModSafe.Run(this, "release joins", Joins.Release);
             ServerWindow.Close();
             LobbyName.Reset();

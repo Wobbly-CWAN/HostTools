@@ -11,6 +11,9 @@ namespace HostTools
     internal static class Staff
     {
         internal static bool IsStaff(HawkConnection c) => c == null || c.Me || c.IsHost;
+
+        /// <summary>For now the host's PC (its split-screen players included); the staff list is 1.1. Meaningful on the host only.</summary>
+        internal static bool IsStaff(ModPlayer p) => p != null && p.IsLocal;
     }
 
     /// <summary>
