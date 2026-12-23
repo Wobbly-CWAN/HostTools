@@ -23,10 +23,6 @@ namespace HostTools
         internal static FieldInfo JoinableHandles;         // HawkNetworkManager.joinableLockHandles
         internal static FieldInfo JoinableFlag;            // HawkNetworkManager.bJoinable
         internal static MethodInfo SetJoinableForced;      // HawkNetworkManager.SetJoinableForced(bool)
-        internal static FieldInfo PromptRpc;               // NotificationManager.RPC_CLIENT_RECIEVE_PROMPT
-        internal static MethodInfo GuestDropout;           // LocalPlayerManager.ServerRequestLocalPlayerDropout(ArraySegment<byte>, HawkConnection)
-        internal static Type LocalPlayerMessage;           // internal struct LocalPlayerMessage
-        internal static FieldInfo MsgLocalId, MsgControllerId, MsgName;
         internal static MethodInfo EosGetModification;     // EOSSessionManager.GetSesssionModification() (sic)
         internal static MethodInfo EosUpdateSession;       // EOSSessionManager.UpdateSession(SessionModification)
         internal static Type EosMaxPlayersOptions;         // Epic.OnlineServices.Sessions.SessionModificationSetMaxPlayersOptions
@@ -43,17 +39,6 @@ namespace HostTools
             JoinableFlag = Need(AccessTools.Field(typeof(HawkNetworkManager), "bJoinable"), "HawkNetworkManager.bJoinable", "the joinable read-out");
             SetJoinableForced = Need(AccessTools.Method(typeof(HawkNetworkManager), "SetJoinableForced", new[] { typeof(bool) }),
                 "HawkNetworkManager.SetJoinableForced", "releasing the close-joins hold after a session that ended offline");
-            PromptRpc = Need(AccessTools.Field(typeof(NotificationManager), "RPC_CLIENT_RECIEVE_PROMPT"), "NotificationManager.RPC_CLIENT_RECIEVE_PROMPT",
-                "banners for one machine (kick and ban messages, declined trips)");
-            LocalPlayerMessage = Need(AccessTools.TypeByName("LocalPlayerMessage"), "LocalPlayerMessage", "dropping a remote split-screen guest");
-            if (LocalPlayerMessage != null)
-            {
-                MsgLocalId = Need(AccessTools.Field(LocalPlayerMessage, "localPlayerid"), "LocalPlayerMessage.localPlayerid", "dropping a remote split-screen guest");
-                MsgControllerId = Need(AccessTools.Field(LocalPlayerMessage, "playerControllerid"), "LocalPlayerMessage.playerControllerid", "dropping a remote split-screen guest");
-                MsgName = Need(AccessTools.Field(LocalPlayerMessage, "displayName"), "LocalPlayerMessage.displayName", "dropping a remote split-screen guest");
-            }
-            GuestDropout = Need(AccessTools.Method(typeof(LocalPlayerManager), "ServerRequestLocalPlayerDropout", new[] { typeof(ArraySegment<byte>), typeof(HawkConnection) }),
-                "LocalPlayerManager.ServerRequestLocalPlayerDropout(data, connection)", "dropping a remote split-screen guest");
 
             if (EosSessionManager != null)
             {
