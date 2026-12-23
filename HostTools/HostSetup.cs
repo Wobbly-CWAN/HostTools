@@ -33,7 +33,7 @@ namespace HostTools
         {
             var max = page.AddSlider("Max players", () => Settings.MaxPlayers.Value, v => Settings.MaxPlayers.Value = (int)v,
                 1f, Settings.MinPlayers, Settings.MaxPlayersLimit, "0");
-            max.Help = "Split-screen players count. Players without mods can join. You can change it later in the Server window (F8).";
+            max.Help = "Split-screen players count. Players without mods can join. Walls past 2000 m need every player to have Playable Area Expansion. You can change it later in the Server window (F8).";
             page.AddInput("Lobby name", () => Settings.LobbyName.Value, v => Settings.LobbyName.Value = (v ?? "").Trim(), NameOptions()).Help =
                 "The name in the game's server browser. Empty: your name, as the game does.";
             var friends = page.AddCheckbox("Friends only", ServerMenu.FriendsOnly, v => ServerMenu.SetFriendsOnly(v, "host"));

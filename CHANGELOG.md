@@ -2,18 +2,20 @@
 
 ## 0.1.0 (unreleased)
 
-Needs ModdingToolkit 0.4.7. Game 1.2, both exes (Steam and Crossplay).
+Needs ModdingToolkit 0.4.10. Game 1.2, both exes (Steam and Crossplay).
 - Custom games only: every rule and action applies in an online game started from the toolkit's "Custom Multiplayer Game" window (Custom Game on the World page), whose Host Tools section sets max players and friends only. The game's own Host button stays vanilla. `[Dev] TreatEveryHostAsCustom` is for tests.
 - The Server window (F8, or from the Tab menu's Server page): settings, players, bans, announce, world, rules and log as tabs.
 - Lobby name: the name in the game's server browser (the Steam lobby's lobbyname, the Crossplay session's SERVER_NAME), set in the Custom Game window or while hosting.
-- Max players 2 to 16 (default 8), split-screen players included. It changes the running lobby too; lowering it below the player count closes joins and drops nobody. The arcade keeps the game's 4.
+- Max players 2 to 16 (default 8), split-screen players included. It changes the running lobby too; lowering it below the player count closes joins and drops nobody. The arcade keeps the game's 4. The Custom Game window says that walls past 2000 m need every player to have Playable Area Expansion.
 - Close joins, friends only, and the player count, on a "Server" entry in the Tab menu (the host's first player).
 - Players list with each PC's platform ID (Steam ID, Epic ID on the Crossplay exe, IP address on direct IP). The list is grouped by PC (platform and ID, the host's PC marked, player count). Kick takes a scope, the host's choice: only a split-screen guest, or the whole PC (the first player of a PC always takes the PC). Ban acts on the whole PC.
-- Kick and ban take a reason (audit log) and a message (a banner on that PC only, then the kick or guest drop 4 s later): two fields on the player's page, or the console's `--say`. Console `kickpc` kicks the whole PC. The audit log says the scope (`kick player`, `kick pc`) and who left. Bans live in `BepInEx/config/HostTools/bans.json` and are refused when the player tries to join again.
+- Kick and ban take a reason (audit log) and a message (a banner on that PC only, then the kick or guest drop 4 s later; the message shows as the game's banner, cut to 200 characters): two fields on the player's page, or the console's `--say`. Console `kickpc` kicks the whole PC. The audit log says the scope (`kick player`, `kick pc`) and who left. Bans live in `BepInEx/config/HostTools/bans.json` and are refused when the player tries to join again.
 - Crossplay exe: a refused Game Pass join (a banned player) no longer blocks later Game Pass joins with "server no longer available": the player's Xbox ID reaches the session only after authentication.
 - Announcements: send now, or repeat every N minutes.
-- Rules: trips to Space and the Arcade for staff only (the host's own players for now), with a banner telling the refused player why; a phone box can't spawn a vehicle for another PC's player, and each player waits between vehicles.
+- Rules: trips to Space and the Arcade for staff only (the host's own players for now), with a banner telling the refused player why; a phone box can't spawn a vehicle for another PC's player, and each player waits between vehicles (phone boxes only: Cheats Menu's spawns don't wait).
 - Time and weather locks that hold through sleeping.
-- Audit log in `BepInEx/config/HostTools/audit.log`, rotated at 1 MB, and on the Log page.
-- Console commands: `players`, `kick`, `ban`, `unban`, `bans`, `announce`, `lock`, `unlock`. Settings through `config cwan.hosttools`.
+- Audit log in `BepInEx/config/HostTools/audit.log`, rotated at 1 MB, and on the Log page, plus one line per console command in a custom game (who, from which PC, the line and how it ended); lines a client reports about its own cheats are marked as reported.
+- Console commands on the toolkit's command engine: `players`, `kick`, `kickpc`, `ban`, `unban`, `bans`, `announce`, `lock`. Quoted text stays whole, commas included, and there's no argument limit. `unlock` is gone (Cheats Menu has its own): use `lock time off` and `lock weather off`. Settings through `config cwan.hosttools`.
+- `money <player> N|+N|-N` (cheats on) for another PC's player: a take applies at once; a gift waits for that player to accept on their screen, and a player without ModdingToolkit can't get one.
+- Permissions in custom games, through the toolkit's: staff (for now the players on the host's PC) can use Host Tools' commands, but can't aim them at the host's players or other staff; the host's first player can aim at anyone. With `Rules.CheatsAllowed` off (Rules page), only the host's first player can turn cheats on or use cheat commands. In other games Host Tools has no say.
 - `HostTools.Api` (version 1) for other mods: kick (whole PC; an overload with `Api.KickScope` is additive, so the version stays 1), ban, unban, ban checks, the audit log, and kick and ban events.

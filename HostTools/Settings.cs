@@ -48,7 +48,7 @@ namespace HostTools
             TravelRefusedText = c.Bind("Rules", "TravelRefusedText", "Space and the Arcade are for staff on this server.",
                 "Banner shown on the machine of a player whose trip was declined (the game's own prompt can only say \"had an error\").");
             PhoneBoxCooldown = c.Bind("Rules", "PhoneBoxCooldown", 30, new ConfigDescription(
-                "Seconds a player waits between vehicles from a phone box (0: no wait). The host's own players don't wait.",
+                "Seconds a player waits between vehicles from a phone box (0: no wait). The host's own players don't wait. It covers phone boxes only: props spawned with Cheats Menu don't wait.",
                 new AcceptableValueRange<int>(0, 600)));
             CheatsAllowed = c.Bind("Rules", "CheatsAllowed", true,
                 "Cheats on this server (custom games). Off: only the host's first player can turn cheats on or use cheat commands; staff and everyone else are refused.");
