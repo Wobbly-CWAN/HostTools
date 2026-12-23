@@ -92,7 +92,7 @@ namespace HostTools
             string text = r.Outcome.ToString();
             if (r.Reason != null) text += ": " + r.Reason;
             else if (Change(r) is string change) text += ": " + change;
-            if (r.Estimated) text += " (estimated)";
+            if (r.Estimated && r.Outcome == ModMoneyOutcome.Applied) text += " (estimated)";
             return text;
         }
     }

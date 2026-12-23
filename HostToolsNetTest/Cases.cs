@@ -448,7 +448,7 @@ namespace HostToolsNetTest
             bool here = Chainloader.PluginInfos.ContainsKey(CheatsMenuGuid);
             var ask = new StepCall { Timeout = 30f, ClientLimit = 20f };
             yield return Step("cm-loaded", ask);
-            if (!here || ask.Data != "1") { Info($"Cheats Menu not loaded: skipped (host {here}, client {ask.Data == "1"})"); yield break; }
+            if (!here || ask.Data != "1") { Skip("Cheats Menu cases 7 and 8", $"Cheats Menu not loaded: host {here}, client {ask.Data == "1"}"); yield break; }
             if (!ModCheats.On)
             {
                 Cmd("cheats on");   // marks the test copy's world; the runner restores the copy's saves

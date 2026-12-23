@@ -131,6 +131,8 @@ The outer `flock` queues behind other game runs on the same PC; the runner gets 
 5. `Rules.TravelStaffOnly`: the client's trip to Space gets the game's decline within 5 s and Host Tools' banner, and it stays on the island.
 6. `ban ... --say message`: message, disconnect, the rejoin refused at authentication, `unban`, and the client joins again; bans.json holds the ban in between.
 
+Cases 7 and 8 test Host Tools against Cheats Menu (its locks and travel rule, and a Cheats Menu spawn during the phone-box wait). They run only with Cheats Menu on both PCs (`Only = 7,8`; without it they log SKIP).
+
 It backs up and restores bans.json and audit.log and puts back every setting it changes. Build, then run from the ModdingToolkit repo with its `tools/selftest/twopc.sh` (the host copy needs Steam running; the laptop is the client):
 
 ```
