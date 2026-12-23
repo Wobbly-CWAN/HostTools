@@ -43,12 +43,12 @@ namespace HostTools
 
         private static void Add(string name, string help, Action<ConsoleCall> run)
         {
-            if (!ModConsole.Add(_plugin, name, help, run)) HostToolsPlugin.L.LogWarning($"Console: the command \"{name}\" couldn't be added (another mod has it).");
+            if (!ModConsole.Add(_plugin, name, help, CommandAudit.Wrap(run))) HostToolsPlugin.L.LogWarning($"Console: the command \"{name}\" couldn't be added (another mod has it).");
         }
 
         private static void AddCmd(string name, string cap, string help, Action<ConsoleCall> run)
         {
-            var cmd = new ModCommand(name, help, run) { Audience = ModAudience.HostOnly, Runs = ModCommandRuns.OnHost, Capability = cap };
+            var cmd = new ModCommand(name, help, CommandAudit.Wrap(run)) { Audience = ModAudience.HostOnly, Runs = ModCommandRuns.OnHost, Capability = cap };
             if (!ModConsole.Add(_plugin, cmd)) HostToolsPlugin.L.LogWarning($"Console: the command \"{name}\" couldn't be added (another mod has it).");
         }
 
@@ -59,7 +59,7 @@ namespace HostTools
             return true;
         }
 
-        private static string Actor(ConsoleCall c) => (c.Player?.Name ?? "host") + " (console)";
+        private static string Actor(ConsoleCall c) => CommandAudit.ActorOf(c.Player, c.From != null);
 
         private static void Players(ConsoleCall c)
         {

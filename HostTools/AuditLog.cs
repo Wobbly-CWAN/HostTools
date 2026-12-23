@@ -9,7 +9,9 @@ using ModdingToolkit;
 namespace HostTools
 {
     /// <summary>
-    /// BepInEx/config/HostTools/audit.log: one tab-separated line per action (UTC time, actor, action, target, reason). At about
+    /// BepInEx/config/HostTools/audit.log: one tab-separated line per action (UTC time, actor, action, target, reason). Actions
+    /// write their own lines (<c>kick pc</c>, <c>ban</c>, ...); console commands add <c>cmd &lt;command&gt;</c> lines whose reason is
+    /// <c>&lt;outcome&gt; | &lt;line&gt;</c> (<see cref="CommandAudit"/>). At about
     /// 1 MB it moves to audit.1.log (replacing the previous one) and a new file starts. The newest entries are kept in memory for
     /// the menu and the API.
     /// </summary>
@@ -17,6 +19,8 @@ namespace HostTools
     {
         internal const long RotateAt = 1024 * 1024;
         private const int Keep = 500;
+        /// <summary>Entries written since the game started; tells whether a command's action logged itself.</summary>
+        internal static int Writes;
         private static readonly List<Api.AuditEntry> Recent = new List<Api.AuditEntry>();
         private static readonly object Lock = new object();
         internal static string Folder => Path.Combine(Paths.ConfigPath, "HostTools");
@@ -47,6 +51,7 @@ namespace HostTools
             var entry = new Api.AuditEntry(DateTime.UtcNow, Clean(actor), Clean(action), Clean(target), Clean(reason));
             lock (Lock)
             {
+                Writes++;
                 Recent.Add(entry);
                 if (Recent.Count > Keep) Recent.RemoveRange(0, Recent.Count - Keep);
             }

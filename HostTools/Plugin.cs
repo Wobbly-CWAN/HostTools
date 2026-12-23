@@ -49,6 +49,7 @@ namespace HostTools
             HostSetup.Init(this);
             Commands.Init(this);
             Policy.Init(this);
+            CommandAudit.Init();
             Session.Started += OnSessionStarted;
             Session.Ended += OnSessionEnded;
             L.LogInfo($"Host Tools {MyPluginInfo.PLUGIN_VERSION} ready. Rules apply in games started from Custom Game only"
@@ -74,6 +75,7 @@ namespace HostTools
         private void OnSessionStarted()
         {
             ModPermissions.Refresh();
+            CommandAudit.SessionStarted();
             if (!CustomSession.Active) return;
             L.LogInfo($"Custom session started: max players {Cap.CurrentCap()}.");
             AuditLog.Write("host", "session start", "", $"max players {Cap.CurrentCap()}");
@@ -83,6 +85,7 @@ namespace HostTools
         private void OnSessionEnded()
         {
             ModPermissions.Refresh();
+            CommandAudit.SessionEnded();
             ModSafe.Run(this, "release joins", Joins.Release);
             ServerWindow.Close();
             LobbyName.Reset();
