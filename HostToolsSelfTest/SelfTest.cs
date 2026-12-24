@@ -377,6 +377,7 @@ namespace HostToolsSelfTest
             PolicyTable();
             AuditFormatTable();
             AmountTable();
+            TravelDeclineTextCheck();
         }
 
         private static MethodInfo Internal(string type, string method) =>
@@ -432,6 +433,14 @@ namespace HostToolsSelfTest
                 && reported[3] == "Reported: Anna: 1,200 -> 1,199 | money -1", Shown(reported));
             var gift = Line("Tibi", 0, "", "money", new[] { "Anna", "+500" }, "Anna DirectIp:1.2.3.4", ModCommandResult.Ran, null, "Accepted: 1,200 -> 1,700");
             Check("audit format: a money outcome", gift != null && gift[3] == "Accepted: 1,200 -> 1,700 | money Anna +500", Shown(gift));
+        }
+
+        private void TravelDeclineTextCheck()
+        {
+            var d = Internal("HostTools.TravelRule", "DescribeDeclineText")?.Invoke(null, null) as string ?? "missing";
+            Check("travel decline text: the game's Arcade 'only the server' entry", d.StartsWith("arcade "), d);
+            Check("travel decline text: no unfilled placeholder", d != "missing" && d != "none" && d.IndexOf('{') < 0, d);
+            Info("travel decline text: " + d);
         }
 
         private void AmountTable()

@@ -43,7 +43,7 @@ Kick is the host's choice of scope. For a split-screen guest on another PC, **ki
 
 ## Rules
 
-- **Trips for staff only** (off by default): requests from other players to go to Space or the Arcade, or back, are declined. The game's own prompt can only say "had an error", so their PC also gets a banner with `Rules.TravelRefusedText`.
+- **Trips for staff only** (off by default): requests from other players to go to Space or the Arcade, or back, are declined. The game's own prompt says "Only the server can access this", and their PC also gets a banner with `Rules.TravelRefusedText`.
 - **Phone box:** a phone box won't spawn a vehicle for another PC's player (only a modded client could ask for that), and each player waits `Rules.PhoneBoxCooldown` seconds (30 by default) between vehicles. The host's own players don't wait. It covers phone boxes only: a player with Cheats Menu can spawn props without waiting, where the host allows spawning.
 - **Time and weather locks:** hold the hour or the weather, also when everyone sleeps.
 - **Cheats allowed** (on by default): off, and only the host's first player can turn cheats on or use cheat commands.

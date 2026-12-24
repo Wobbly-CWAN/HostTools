@@ -46,7 +46,7 @@ namespace HostTools
             TravelStaffOnly = c.Bind("Rules", "TravelStaffOnly", false,
                 "Only staff (for now the host's own players) can start a trip to Space or the Arcade, or back. Other players' requests are declined.");
             TravelRefusedText = c.Bind("Rules", "TravelRefusedText", "Space and the Arcade are for staff on this server.",
-                "Banner shown on the machine of a player whose trip was declined (the game's own prompt can only say \"had an error\").");
+                "Banner shown on the machine of a player whose trip was declined, next to the game's own \"Only the server can access this\".");
             PhoneBoxCooldown = c.Bind("Rules", "PhoneBoxCooldown", 30, new ConfigDescription(
                 "Seconds a player waits between vehicles from a phone box (0: no wait). The host's own players don't wait. It covers phone boxes only: props spawned with Cheats Menu don't wait.",
                 new AcceptableValueRange<int>(0, 600)));

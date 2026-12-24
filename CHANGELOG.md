@@ -14,6 +14,7 @@ Needs ModdingToolkit 0.4.10. Game 1.2, both exes (Steam and Crossplay).
 - Crossplay exe: a refused Game Pass join (a banned player) no longer blocks later Game Pass joins with "server no longer available": the player's Xbox ID reaches the session only after authentication.
 - Announcements: send now, or repeat every N minutes.
 - Rules: trips to Space and the Arcade for staff only (the host's own players for now), with a banner telling the refused player why; a phone box can't spawn a vehicle for another PC's player, and each player waits between vehicles (phone boxes only: Cheats Menu's spawns don't wait).
+- A declined trip to Space or the Arcade now says "Only the server can access this" (the game's own text, in the player's language) instead of "The following players had an error: {0}".
 - Time and weather locks that hold through sleeping.
 - Audit log in `BepInEx/config/HostTools/audit.log`, rotated at 1 MB, and on the Log page, plus one line per console command in a custom game (who, from which PC, the line and how it ended); lines a client reports about its own cheats are marked as reported, and kicks other mods start (as `<mod> (mod)`).
 - Console commands on the toolkit's command engine: `players`, `kick`, `kickpc`, `ban`, `unban`, `bans`, `announce`, `lock`. Quoted text stays whole, commas included, and there's no argument limit. `unlock` is gone (Cheats Menu has its own): use `lock time off` and `lock weather off`. Settings through `config cwan.hosttools`.

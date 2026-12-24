@@ -17,6 +17,7 @@ using HawkNetworking;
 using ModdingToolkit;
 using ModdingToolkit.Testing;
 using UnityEngine;
+using UnityEngine.Localization.Settings;
 using UnityEngine.UI;
 
 namespace HostToolsNetTest
@@ -1528,8 +1529,22 @@ namespace HostToolsNetTest
 
         // ---------------------------------------------------------------- travel, client side
 
-        /// <summary>The start of the game's own decline text ("The following players had an error:" in English).</summary>
-        private static string DeclinedPrefix()
+        /// <summary>The decline text HostTools sends: the game's "Only the server can access this", in this PC's language.</summary>
+        private static string DeclineExpected()
+        {
+            try
+            {
+                var s = LocalizationSettings.StringDatabase.GetLocalizedString("Arcade", "Arcade_ModMachine_NonServer_Interact");
+                s = (s ?? "").Replace('\n', ' ').Trim();
+                if (s.Length > 0) return s;
+                Info("client: the game's decline text is empty; looking for the English one");
+            }
+            catch (Exception e) { Info("client: the game's decline text can't be read (" + e.Message + "); looking for the English one"); }
+            return "Only the server can access this";
+        }
+
+        /// <summary>The start of the old broken decline ("The following players had an error:" in English), to catch a regression.</summary>
+        private static string OldDeclinePrefix()
         {
             try
             {
@@ -1538,7 +1553,7 @@ namespace HostToolsNetTest
                 s = (i >= 0 ? s.Substring(0, i) : s).Replace('\n', ' ').Trim();
                 return s.Length > 0 ? s : "had an error";
             }
-            catch (Exception e) { Info("client: the game's decline text can't be read (" + e.Message + "); looking for the English one"); return "had an error"; }
+            catch (Exception e) { Info("client: the game's old decline text can't be read (" + e.Message + "); looking for the English one"); return "had an error"; }
         }
 
         private IEnumerator ClientTravel(string refusedText, Action<string> detail)
@@ -1557,7 +1572,7 @@ namespace HostToolsNetTest
             yield return ClickYes(pc, clicked);
             if (!clicked.Ok) { Check("client: Yes on the question", false, clicked.Detail ?? ""); yield break; }
             float yes = Now;
-            string expect = DeclinedPrefix(), shown = null;
+            string expect = DeclineExpected(), old = OldDeclinePrefix(), shown = null;
             var dec = new Outcome();
             yield return Until(() =>
             {
@@ -1568,7 +1583,11 @@ namespace HostToolsNetTest
             }, 5f, dec);
             // Without the rule the game would show its waiting prompt and ask everyone; it cancels only after 20 s.
             Check("client: within 5 s of Yes the game's own decline replaces the question", dec.Ok,
-                $"after {dec.Seconds:F1} s: '{shown ?? PromptText(pc)}'; the game's decline starts '{expect}'");
+                $"after {dec.Seconds:F1} s: '{shown ?? PromptText(pc)}'; the expected decline is '{expect}'");
+            string got = shown ?? PromptText(pc);
+            Check("client: the decline reads the game's 'Only the server can access this'", got.IndexOf(expect, StringComparison.Ordinal) >= 0, got);
+            Check("client: the decline has no unfilled placeholder", got.IndexOf('{') < 0, got);
+            Check("client: the decline isn't the old 'had an error' text", got.IndexOf(old, StringComparison.Ordinal) < 0, got);
             var b = new Outcome();
             yield return Until(() => BannerAt(refusedText, yes) >= 0f, 10f, b);
             Check("client: Host Tools' banner gives the reason", b.Ok, BannersSince(yes));
