@@ -81,21 +81,11 @@ All under `BepInEx/config/`:
 
 `HostTools.Api` (`ApiVersion` 1): `Kick` (whole PC, or with a `KickScope`), `Ban` (a player, or a platform and ID), `Unban`, `IsBanned`, `Audit`, `ReadAudit`, and the events `PlayerKicked` and `PlayerBanned`. Platforms are `"Steam"`, `"Epic"` and `"DirectIp"`. Main thread only; nothing throws. Depend on it with `[BepInDependency("cwan.hosttools")]` and check `ApiVersion`.
 
-## Build
+## Building
 
-Needs the .NET SDK (8 or newer).
+`dotnet build HostTools/HostTools.csproj -c Release` builds both editions with WobblyCWAN.Sdk: `net472` for Steam and `net6.0` for PC Game Pass. Game types come from the `WobblyLife.GameLibs` and `WobblyLife.Interop` packages; `-p:WobblyLifeDir="<game folder>"` builds the Steam edition against a local install. Edition-specific code lives in `HostTools/Mono/` and `HostTools/Il2Cpp/`.
 
-```
-dotnet build HostTools/HostTools.csproj -c Release
-```
-
-The game's types come from the `WobblyLife.GameLibs` package (the Steam exe's). Anything private, and everything only the Crossplay exe has, is reached by reflection, so one DLL runs on both exes.
-
-The toolkit version is `ToolkitVersion` in the csproj (now `0.4.10`, from nuget.org). `-p:ToolkitVersion=<version>` builds against another one. A dev version (`-dev.` in it) restores from `local-feed/` through `NuGet.dev.Config` by itself; link the feed first: `ln -s <folder with WobblyCWAN.ModdingToolkit.<version>.nupkg> local-feed`.
-
-`-p:RestoreAdditionalProjectSources` alone doesn't work here: the package source mapping in `NuGet.Config` sends every package to nuget.org (NU1102).
-
-To build against a local install instead of the package: `-p:WobblyLifeDir="<game folder>"`, and `-p:DeployToGame=true` to also copy the DLL into its `BepInEx/plugins/HostTools/`.
+The toolkit version is `ToolkitVersion` in the csproj (now `0.5.0`, from nuget.org). A dev toolkit: `-p:ToolkitPackageVersion=<version> -p:RestoreConfigFile=<repo>/NuGet.dev.Config`, with the feed linked first (`ln -s <folder with WobblyCWAN.ModdingToolkit.<version>.nupkg> local-feed`).
 
 ## Self-test
 
