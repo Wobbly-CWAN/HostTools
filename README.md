@@ -91,7 +91,7 @@ dotnet build HostTools/HostTools.csproj -c Release
 
 The game's types come from the `WobblyLife.GameLibs` package (the Steam exe's). Anything private, and everything only the Crossplay exe has, is reached by reflection, so one DLL runs on both exes.
 
-The toolkit version is `ToolkitVersion` in the csproj (now the dev pack `0.4.10-dev.20261223132521`). A dev version restores from `local-feed/` through `NuGet.dev.Config` by itself; link the feed first: `ln -s <folder with WobblyCWAN.ModdingToolkit.<version>.nupkg> local-feed`. `-p:ToolkitVersion=<version>` builds against another one.
+The toolkit version is `ToolkitVersion` in the csproj (now `0.4.10`, from nuget.org). `-p:ToolkitVersion=<version>` builds against another one. A dev version (`-dev.` in it) restores from `local-feed/` through `NuGet.dev.Config` by itself; link the feed first: `ln -s <folder with WobblyCWAN.ModdingToolkit.<version>.nupkg> local-feed`.
 
 `-p:RestoreAdditionalProjectSources` alone doesn't work here: the package source mapping in `NuGet.Config` sends every package to nuget.org (NU1102).
 
@@ -108,7 +108,7 @@ HostToolsSelfTest/run.sh eos      # Wobbly Life_EOS.exe (Crossplay)
 HostToolsSelfTest/run.sh steam    # Wobbly Life.exe
 ```
 
-It builds both projects, deploys the toolkit, the test kit, Host Tools and the test to the laptop's test copy, runs the game until the `RESULT` line, and puts the copy back. The test's own build needs `-p:WobblyLifeDir=<a game copy with Wobbly Life_EOS_Data>`; the toolkit and kit DLLs default to `local-feed/` (the 0.4.10 dev pack DLL and test kit (`ModdingToolkit-40a60c0-game.dll`, `ModdingToolkit.Testing-40a60c0.dll`); `TK=` and `KIT=` override them). `TOOLKIT_DEV=<version>` builds Host Tools against another toolkit version.
+It builds both projects, deploys the toolkit, the test kit, Host Tools and the test to the laptop's test copy, runs the game until the `RESULT` line, and puts the copy back. The test's own build needs `-p:WobblyLifeDir=<a game copy with Wobbly Life_EOS_Data>`; the toolkit and kit DLLs default to `local-feed/` (the 0.4.10 release DLL and the test kit built from tag v0.4.10 (`ModdingToolkit-dc3aa7c-game.dll`, `ModdingToolkit.Testing-dc3aa7c.dll`); `TK=` and `KIT=` override them). `TOOLKIT_DEV=<version>` builds Host Tools against another toolkit version.
 
 **Desktop.** The same test runs on a Linux PC under Proton with the toolkit's `tools/selftest/run.sh`, from the ModdingToolkit repo, with Steam logged on. Build Host Tools and the test first (`HostToolsSelfTest.csproj` with the same `-p:ToolkitDll` and `-p:KitDll` as the two DLLs deployed here). Run it once for `"Wobbly Life_EOS.exe"` and once for `"Wobbly Life.exe"`:
 

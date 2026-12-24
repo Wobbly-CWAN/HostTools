@@ -13,9 +13,9 @@ case "${1:-eos}" in
   *) echo "usage: $0 [eos|steam]" >&2; exit 2 ;;
 esac
 feed="$repo/local-feed"
-tk="${TK:-$feed/ModdingToolkit-40a60c0-game.dll}"
-kit="${KIT:-$feed/ModdingToolkit.Testing-40a60c0.dll}"
-# The HostTools csproj pins the dev pack; TOOLKIT_DEV=<version> overrides it.
+tk="${TK:-$feed/ModdingToolkit-dc3aa7c-game.dll}"
+kit="${KIT:-$feed/ModdingToolkit.Testing-dc3aa7c.dll}"
+# The HostTools csproj pins the toolkit package; TOOLKIT_DEV=<version> overrides it.
 pkg=(); [ -n "${TOOLKIT_DEV:-}" ] && pkg=(-p:ToolkitVersion="$TOOLKIT_DEV")
 : "${WINHOST:?set WINHOST in local.env}" "${GAME_REF_COPY:?set GAME_REF_COPY in local.env}" "${WIN_RUNNER:?set WIN_RUNNER in local.env}"
 
