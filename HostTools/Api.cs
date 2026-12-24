@@ -103,7 +103,10 @@ namespace HostTools
         public static Result Ban(ModPlayer player, string reason, string message = null, string by = null) =>
             Guard(() => Moderation.Ban(Roster.Of(player), reason, message, Actor(by)));
 
-        /// <summary>Bans an ID; a machine with that ID that's in the game now is kicked.</summary>
+        /// <summary>
+        /// Bans an ID; a machine with that ID that's in the game now is kicked. <paramref name="id"/> must be a valid ID of that kind
+        /// (a 17-digit Steam ID, a 32-hex Epic ID, a full IPv4 or IPv6 address); otherwise NoPlatformId.
+        /// </summary>
         public static Result Ban(string platform, string id, string name, string reason, string by = null) =>
             Guard(() => ParseId(platform, id, out var pid) ? Moderation.BanId(pid, name, reason, Actor(by)) : Result.NoPlatformId);
 
@@ -141,13 +144,7 @@ namespace HostTools
                 ModSafe.Run(HostToolsPlugin.Instance, "a Host Tools event handler", () => h(args));
         }
 
-        private static bool ParseId(string platform, string id, out PlatformId pid)
-        {
-            pid = default;
-            if (string.IsNullOrWhiteSpace(id) || !PlatformIds.TryParsePlatform(platform, out var p)) return false;
-            pid = new PlatformId { Platform = p, Id = id.Trim() };
-            return true;
-        }
+        private static bool ParseId(string platform, string id, out PlatformId pid) => PlatformIds.TryParse(platform, id, out pid);
 
         private static string Actor(string by) => string.IsNullOrWhiteSpace(by) ? "another mod" : by.Trim();
 

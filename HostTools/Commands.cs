@@ -164,8 +164,7 @@ namespace HostTools
                 b = hits.FirstOrDefault();
             }
             if (b == null) { c.Error($"No ban for '{q}'. \"bans\" lists them."); return; }
-            PlatformIds.TryParsePlatform(b.platform, out var p);
-            var r = Moderation.Unban(new PlatformId { Platform = p, Id = b.id }, Actor(c));
+            var r = Moderation.UnbanRecord(b, Actor(c));
             if (r == Api.Result.Done) c.Reply($"Unbanned {b.name} ({b.Key})."); else c.Error(Texts.Of(r));
         }
 

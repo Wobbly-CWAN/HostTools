@@ -176,9 +176,9 @@ namespace HostTools
             page.Info(all.Count == 0 ? "No bans." : $"{all.Count} bans, newest first. A ban covers one PC on one game version (Steam or Crossplay).");
             foreach (var b in all)
             {
-                var id = new PlatformId { Platform = PlatformIds.TryParsePlatform(b.platform, out var pl) ? pl : Platform.Unknown, Id = b.id };
+                var rec = b;
                 string who = string.IsNullOrEmpty(b.name) ? b.id : b.name;
-                var row = page.AddButton(who, () => Report(page, Moderation.Unban(id, Actor(page)), "Unbanned " + who + "."));
+                var row = page.AddButton(who, () => Report(page, Moderation.UnbanRecord(rec, Actor(page)), "Unbanned " + who + "."));
                 row.Value = b.platform;
                 row.Help = $"{b.when.Replace('T', ' ').TrimEnd('Z')} UTC by {b.by}{(string.IsNullOrEmpty(b.reason) ? "" : ": " + b.reason)}. Select to unban.";
                 row.Confirm = $"Unban {who}?";

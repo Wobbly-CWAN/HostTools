@@ -45,6 +45,12 @@ namespace HostTools
             {
                 if (!CustomSession.Active || player == null || player.Me) return true;
                 var id = PlatformIds.Of(player);
+                if (!id.Known)
+                {
+                    if (BanStore.Count > 0)
+                        HostToolsPlugin.L.LogOnce("ban id unknown", "Bans: a joining PC's platform ID couldn't be read, so it came in unchecked. Bans may not hold on this game version.");
+                    return true;
+                }
                 var ban = BanStore.Find(id);
                 if (ban == null) return true;
                 networkManager.DisconnectPlayer(player, 0);
@@ -236,7 +242,7 @@ namespace HostTools
                     LastBanner[call.SenderId] = Time.realtimeSinceStartup;
                     var who = Net.PlayerFor(pc);
                     if (who != null) ModNotify.Banner(HostToolsPlugin.Instance, who, Settings.TravelRefusedText.Value);
-                    AuditLog.Write("host", "trip declined", $"{pc.GetPlayerName()} {PlatformIds.Of(ModInterop.As<HawkConnection>(call.GameSender))}", "travel is for staff");
+                    AuditLog.Write("host", "trip declined", $"{pc.GetPlayerName()} {PlatformIds.Of(call.GameSender)}", "travel is for staff");
                 }
                 return false;
             }
@@ -276,7 +282,7 @@ namespace HostTools
                 if (pc == null || pc.networkObject == null) return true;   // the original returns at once
                 if (!GameAccess.Same(pc.networkObject.GetOwner(), ModInterop.As<HawkConnection>(call.GameSender)))
                 {
-                    AuditLog.Write("host", "phone box refused", PlatformIds.Of(ModInterop.As<HawkConnection>(call.GameSender)).ToString(), "asked for a vehicle for another machine's player " + pc.GetPlayerName());
+                    AuditLog.Write("host", "phone box refused", PlatformIds.Of(call.GameSender).ToString(), "asked for a vehicle for another machine's player " + pc.GetPlayerName());
                     return false;
                 }
                 int wait = Settings.PhoneBoxCooldown.Value;

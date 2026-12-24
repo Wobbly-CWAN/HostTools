@@ -41,7 +41,7 @@ namespace HostTools
                 {
                     Player = p,
                     Connection = conn,
-                    Id = PlatformIds.Of(conn),
+                    Id = p.IsLocal ? PlatformIds.OfPlayer(p) : PlatformIds.Of(conn),
                     Name = string.IsNullOrEmpty(p.Name) ? "Player " + p.Id : p.Name,
                     LocalId = p.LocalPlayerId,
                     OnHostMachine = p.IsLocal || conn == null || conn.Me,
