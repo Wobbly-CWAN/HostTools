@@ -26,10 +26,10 @@ Press **F8** for the Server window (`Keys.ServerWindow` in the config), or press
 | Row | What it does |
 |---|---|
 | Player count | How many are in, the cap, and whether new players can join |
-| Max players | 2 to 16, split-screen players included. Changes the running lobby. Lowering it below the player count closes joins and drops nobody |
+| Max players | 2 to 16, split-screen players included. Changes the running lobby, for new PCs and split-screen guests alike. Lowering it below the player count closes joins and drops nobody |
 | Lobby name | The name in the server browser; changes the running lobby |
 | Friends only | The game's own option, applied to the running lobby |
-| Close joins | Nobody new can join; everyone here stays. Opens again when the game ends |
+| Close joins | Nobody new can join, split-screen guests on PCs already here included; everyone here stays. Opens again when the game ends |
 | Players | Grouped by PC (platform and ID, the host's PC marked, player count). One page per player: a reason (for the log), a message to them (a banner on their screen before they leave), kick, ban. A split-screen guest gets "Kick (only name)" and "Kick whole PC (names)"; a PC's first player gets "Kick whole PC (names)" |
 | Bans | Newest first; pick one to unban |
 | Announce | The message, send it now, or repeat it every few minutes |
@@ -99,7 +99,7 @@ To build against a local install instead of the package: `-p:WobblyLifeDir="<gam
 
 ## Self-test
 
-`HostToolsSelfTest/` is an in-game test that is never released. On one PC it hosts a real online game from the Custom Game window (Host Tools' section sets the cap and friends only, then the game's own slot and character pickers), and checks: the Server window (its tabs, the announcement field), the cap from the config reaches the lobby (the Steam lobby, or the EOS session on the Crossplay exe), the live change, close joins and its release after leaving, the ban store and the audit log, an announcement banner, the time and weather locks through a forced `SetMorning` and weather rolls, the Server entry in the Tab menu, the console commands, the policy's rules (a table), the command audit lines, money amounts.
+`HostToolsSelfTest/` is an in-game test that is never released. On one PC it hosts a real online game from the Custom Game window (Host Tools' section sets the cap and friends only, then the game's own slot and character pickers), and checks: the Server window (its tabs, the announcement field), the cap from the config reaches the lobby (the Steam lobby, or the EOS session on the Crossplay exe), the live change, close joins, the game's split-screen number follows and its release after leaving, the ban store and the audit log, an announcement banner, the time and weather locks through a forced `SetMorning` and weather rolls, the Server entry in the Tab menu, the console commands, the policy's rules (a table), the command audit lines, money amounts.
 
 Hosting online needs Steam running on the test PC. It runs on the Windows laptop through the toolkit's laptop runner: copy `local.env.example` to `local.env`, fill it in, then
 
