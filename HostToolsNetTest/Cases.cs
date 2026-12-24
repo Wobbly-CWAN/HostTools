@@ -11,6 +11,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text.RegularExpressions;
+using BepInEx.Bootstrap;
 using HarmonyLib;
 using HawkNetworking;
 using ModdingToolkit;
@@ -50,6 +51,8 @@ namespace HostToolsNetTest
             if (Want(4)) yield return Guard("4. phone box", PhoneBoxCase(), 400f);
             if (Want(5)) yield return Guard("5. travel rule", TravelCase(), 240f);
             if (Want(6)) yield return Guard("6. ban, refused rejoin, unban", BanCase(), 900f);
+            if (Want(7)) yield return Guard("7. locks and the travel rule against Cheats Menu", CheatsMenuWorldCase(), 300f);
+            if (Want(8)) yield return Guard("8. Cheats Menu spawning during the phone-box wait", CheatsMenuSpawnCase(), 240f);
         }
 
         private static int RemoteCount() => Net.Players.Count(p => !p.IsLocal);
@@ -274,6 +277,29 @@ namespace HostToolsNetTest
             Cmd($"config {ModGuid} Rules.PhoneBoxCooldown {Cooldown}");
             yield return Frames(3);
             Check($"console sets the phone-box wait to {Cooldown} s", Setting<int>("Rules", "PhoneBoxCooldown") == Cooldown, $"{Setting<int>("Rules", "PhoneBoxCooldown")}");
+            var run = new BoxRun();
+            yield return FirstBoxRequest(run);
+            if (!run.Ok) yield break;
+            uint boxId = run.BoxId, vehId = run.VehId;
+            var spawn = run.Spawn;
+
+            var again = new StepCall { Arg = $"{boxId}|{vehId}", Timeout = 120f, ClientLimit = 100f };
+            yield return Step("phonebox-again", again);
+            var still = vehId != 0 ? FindVehicle(vehId) : null;
+            Check("host: no second vehicle: the first is still there (a spawn deletes vehicles at the spawn point)", still != null,
+                $"vehicle {vehId}; {(spawn.HasValue ? VehiclesNear(spawn.Value, 5f) + " vehicles within 5 m of the spawn point" : "")}");
+        }
+
+        private sealed class BoxRun
+        {
+            public bool Ok;
+            public uint BoxId, VehId;
+            public Vector3? Spawn;
+        }
+
+        /// <summary>The client walks to its nearest phone box and takes a vehicle there: its wait starts. Cases 4 and 8.</summary>
+        private IEnumerator FirstBoxRequest(BoxRun run)
+        {
             var find = new StepCall { Timeout = 30f, ClientLimit = 20f };
             yield return Step("phonebox-find", find);
             if (!uint.TryParse((find.Data ?? "").Split('|')[0], out uint boxId)) { Check("the client names its nearest phone box", false, find.Data ?? find.Detail); yield break; }
@@ -301,12 +327,10 @@ namespace HostToolsNetTest
             Check("host: the first request spawned a vehicle at the box (Host Tools put the request's read position back)",
                 veh != null && (!spawn.HasValue || Vector3.Distance(veh.transform.position, spawn.Value) < 10f),
                 veh != null ? $"vehicle {vehId} {(spawn.HasValue ? Vector3.Distance(veh.transform.position, spawn.Value).ToString("F1") + " m from the spawn point" : "")}" : $"no vehicle {vehId}");
-
-            var again = new StepCall { Arg = $"{boxId}|{vehId}", Timeout = 120f, ClientLimit = 100f };
-            yield return Step("phonebox-again", again);
-            var still = vehId != 0 ? FindVehicle(vehId) : null;
-            Check("host: no second vehicle: the first is still there (a spawn deletes vehicles at the spawn point)", still != null,
-                $"vehicle {vehId}; {(spawn.HasValue ? VehiclesNear(spawn.Value, 5f) + " vehicles within 5 m of the spawn point" : "")}");
+            run.BoxId = boxId;
+            run.VehId = vehId;
+            run.Spawn = spawn;
+            run.Ok = true;
         }
 
         // ---------------------------------------------------------------- 5. travel rule
@@ -413,6 +437,92 @@ namespace HostToolsNetTest
             Check("after the unban the client is in again", back.Ok && call.Answered, call.Error ?? "");
         }
 
+        // ---------------------------------------------------------------- 7 and 8. against Cheats Menu
+
+        private const string CheatsMenuGuid = "cwan.cheatsmenu";
+
+        /// <summary>Ok when both PCs have Cheats Menu and cheats are on in this world (turned on when they weren't).</summary>
+        private IEnumerator CheatsMenuReady(Outcome ready)
+        {
+            ready.Ok = false;
+            bool here = Chainloader.PluginInfos.ContainsKey(CheatsMenuGuid);
+            var ask = new StepCall { Timeout = 30f, ClientLimit = 20f };
+            yield return Step("cm-loaded", ask);
+            if (!here || ask.Data != "1") { Skip("Cheats Menu cases 7 and 8", $"Cheats Menu not loaded: host {here}, client {ask.Data == "1"}"); yield break; }
+            if (!ModCheats.On)
+            {
+                Cmd("cheats on");   // marks the test copy's world; the runner restores the copy's saves
+                yield return Frames(3);
+                Cmd("cheats confirm");
+                yield return Until(() => ModCheats.On, 5f);
+            }
+            Check("host: cheats are on in this world", ModCheats.On);
+            ready.Ok = ModCheats.On;
+        }
+
+        private IEnumerator CheatsMenuWorldCase()
+        {
+            var ready = new Outcome();
+            yield return CheatsMenuReady(ready);
+            if (!ready.Ok) yield break;
+            var d = DayNightCycle.Instance;
+            var w = UnitySingleton<WeatherSystem>.Instance;
+            if (!d || !w) { Check("host: the island has a clock and weather", false); yield break; }
+            var all = w.GetAllWeatherData();
+            int start = Array.IndexOf(all, w.GetCurrentWeatherData());
+            int pick = all.Length > 1 ? (start + 1) % all.Length : 0;
+            Remember("World", "LockTime");
+            Remember("World", "LockedHour");
+            Remember("World", "LockWeather");
+            Remember("World", "LockedWeather");
+            try
+            {
+                Cmd("lock time 12");
+                Cmd("lock weather " + pick);
+                Set("Rules", "TravelStaffOnly", true);
+                yield return Wait(2f);
+                string refused = Setting<string>("Rules", "TravelRefusedText");
+                var call = new StepCall { Arg = (pick == 0 ? 1 : 0).ToString(), Timeout = 120f, ClientLimit = 100f };
+                int from = Console.Count;
+                yield return Step("cm-world", call);
+                Info("host: its console during the client's Cheats Menu lines: " + Cut(Said(from), 1500));
+                // The client's answer: whether it is still on the island, then its banners, one a line.
+                var answer = (call.Data ?? "").Split('\n');
+                Check("Cheats Menu's time on a guest doesn't move a locked clock", Mathf.Abs(Mathf.DeltaAngle(d.GetTimeOfDay(), 90f)) < 1f, $"time {d.GetTimeOfDay():F1}");
+                int weather = Array.IndexOf(all, w.GetCurrentWeatherData());
+                Check("nor does its weather change a locked one", weather == pick, $"weather {weather}, locked {pick}");
+                Check("the trip never started: the host and the client are still on the island",
+                    ModWorld.Kind == WorldKind.Island && IslandLoaded && answer[0] == "island", $"host {ModWorld.Kind}, client '{answer[0]}'");
+                Check("the client sees the travel rule's banner", answer.Skip(1).Any(x => x == refused), string.Join(" | ", answer.Skip(1)));
+            }
+            finally
+            {
+                Cmd("lock time off");
+                Cmd("lock weather off");
+                Set("Rules", "TravelStaffOnly", false);
+            }
+        }
+
+        private IEnumerator CheatsMenuSpawnCase()
+        {
+            var ready = new Outcome();
+            yield return CheatsMenuReady(ready);
+            if (!ready.Ok) yield break;
+            int before = Setting<int>("Rules", "PhoneBoxCooldown");
+            Set("Rules", "PhoneBoxCooldown", Cooldown);
+            try
+            {
+                var run = new BoxRun();
+                yield return FirstBoxRequest(run);
+                if (!run.Ok) yield break;
+                var call = new StepCall { Timeout = 60f, ClientLimit = 50f };
+                yield return Step("cm-spawn", call);
+                // An observation: there's no read of spawned props here, so Cheats Menu's reply is all there is.
+                Info($"a Cheats Menu spawn during the phone-box wait: {call.Data ?? call.Detail} (expected to go through; the wait covers phone boxes only)");
+            }
+            finally { Set("Rules", "PhoneBoxCooldown", before); }
+        }
+
         private static string ReadBans()
         {
             try { return File.Exists(BansPath) ? File.ReadAllText(BansPath) : ""; }
@@ -434,6 +544,9 @@ namespace HostToolsNetTest
                 case "phonebox-again": { var a = arg.Split('|'); yield return ClientBoxAgain(uint.Parse(a[0]), uint.Parse(a[1]), detail); break; }
                 case "travel": yield return ClientTravel(arg, detail); break;
                 case "banned": yield return ClientBanned(arg, detail); break;
+                case "cm-loaded": StepData(Chainloader.PluginInfos.ContainsKey(CheatsMenuGuid) ? "1" : "0"); break;
+                case "cm-world": yield return ClientCheatsMenuWorld(arg, detail); break;
+                case "cm-spawn": yield return ClientCheatsMenuSpawn(detail); break;
                 case LeaveStep: break;
                 default: Check($"client: knows the case '{name}'", false); break;
             }
@@ -829,6 +942,58 @@ namespace HostToolsNetTest
             Check("client: still on the island", ModWorld.Kind == WorldKind.Island && IslandLoaded, $"{ModWorld.Kind}");
             if (BasicPrompt(pc) && BasicPrompt(pc).IsShowing()) yield return ClickPrompt(pc, 0);
             detail($"asked '{ask}'; then '{shown}'; banners {BannersSince(yes)}");
+        }
+
+        // ---------------------------------------------------------------- Cheats Menu, client side
+
+        private IEnumerator ClientCheatsMenuWorld(string weather, Action<string> detail)
+        {
+            var pc = LocalPc(0);
+            yield return LeaveSeat(pc);
+            int from = Console.Count;
+            float t = Now;
+            Cmd("time 18");
+            yield return Wait(1f);
+            Cmd("weather " + weather);
+            yield return Wait(1f);
+            Cmd("travel");
+            // The game asks Yes/No first; only a Yes sends the request the host's rule answers.
+            var asked = new Outcome();
+            yield return Until(() => BasicPrompt(pc) && BasicPrompt(pc).IsShowing(), 10f, asked);
+            if (asked.Ok)
+            {
+                var clicked = new Outcome();
+                yield return ClickYes(pc, clicked);
+            }
+            yield return Wait(15f);
+            string said = Said(from);
+            Info("client: its console: " + Cut(said, 1500));
+            List<string> banners;
+            lock (Banners) banners = Banners.Where(b => b.at >= t).Select(b => b.text.Replace('\n', ' ')).ToList();
+            bool island = ModWorld.Kind == WorldKind.Island && IslandLoaded;
+            StepData((island ? "island" : "away") + "\n" + string.Join("\n", banners));
+            detail($"asked {asked.Ok}; island {island}; banners: {BannersSince(t)}");
+            if (BasicPrompt(pc) && BasicPrompt(pc).IsShowing()) yield return ClickPrompt(pc, 0);
+        }
+
+        private IEnumerator ClientCheatsMenuSpawn(Action<string> detail)
+        {
+            yield return LeaveSeat(LocalPc(0));
+            int from = Console.Count;
+            Cmd("spawn list");
+            yield return Wait(1f);
+            // Cheats Menu prints "<group>: name, name, ...".
+            var first = Regex.Match(Said(from), @"^(?![\[>])[^:\n]{1,40}: ([^,\n]+)", RegexOptions.Multiline);
+            Check("client: 'spawn list' prints a name", first.Success, Cut(Said(from), 300));
+            if (!first.Success) yield break;
+            string name = first.Groups[1].Value.Trim();
+            from = Console.Count;
+            Cmd("spawn " + name);
+            yield return Wait(3f);
+            string reply = Said(from);
+            Info($"client: 'spawn {name}' replied: {Cut(reply, 600)}");
+            StepData(Cut(reply, 400));
+            detail($"spawn {name}");
         }
     }
 }

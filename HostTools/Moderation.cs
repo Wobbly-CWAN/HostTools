@@ -1,23 +1,41 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using HawkNetworking;
 using ModdingToolkit;
+using UnityEngine;
 
 namespace HostTools
 {
     /// <summary>
     /// Kick (one split-screen guest, or the whole PC), ban and unban. Host only, custom games only. Two texts per kick or ban (D87):
-    /// the reason goes to the audit log and the API; the message shows as a banner on that machine only, and the disconnect follows
-    /// <see cref="MessageSeconds"/> later. No message: the disconnect is at once. The game's own kick (reason 0) makes a vanilla
-    /// client show "kicked" and drops the whole machine, guests included. Never the host's own connection: that would end the
-    /// host's session (<c>HawkNetworkManager.cs:2290-2298, 1168-1174</c>).
+    /// the reason goes to the audit log and the API; the message shows as a banner on that machine only. The banner and the
+    /// disconnect are the toolkit's (<see cref="ModPlayer.Disconnect"/>: banner on that PC, then the disconnect
+    /// <see cref="MessageSeconds"/> later, at once without a message; the guest drop works on Mono hosts). The scope, the two
+    /// texts, the audit and the events are Host Tools'. Never the host's own connection. Other mods' disconnects are audited
+    /// from <see cref="Net.Disconnecting"/>.
     /// </summary>
     internal static class Moderation
     {
         internal const float MessageSeconds = 4f;
-        private static readonly HashSet<HawkConnection> Pending = new HashSet<HawkConnection>();
-        private static readonly HashSet<uint> PendingGuests = new HashSet<uint>();
+        // Who is on the way out, for "[being kicked]": PCs by connection, split-screen guests by network ID, until the time given.
+        private static readonly Dictionary<uint, float> LeavingPc = new Dictionary<uint, float>(), LeavingGuest = new Dictionary<uint, float>();
+
+        internal static void Init() => Net.Disconnecting += OnDisconnecting;
+
+        // A kick another mod started through ModPlayer.Disconnect. Host Tools' own (Kick, Ban, BanId, and Api.Kick from other mods,
+        // which goes through them) wrote their line already, so they're skipped by mod.
+        private static void OnDisconnecting(ModDisconnecting d) => ModSafe.Run(HostToolsPlugin.Instance, "kick audit", () =>
+        {
+            if (d == null || d.Player == null || ReferenceEquals(d.Mod, HostToolsPlugin.Instance) || !CustomSession.Active) return;
+            string by = (d.Mod?.Info?.Metadata?.Name ?? d.Mod?.Info?.Metadata?.GUID ?? "a mod") + " (mod)";
+            var e = Roster.Of(d.Player);   // null when the player left at once (no message)
+            string target = d.OnlyThisPlayer
+                ? (e != null ? Target(e) : d.Player.Name) + " (only this guest leaves)"
+                : (e != null ? $"{Names(Leaving(e, Api.KickScope.Pc, out _))} {e.Id}" : d.Player.Name) + " (whole PC leaves)";
+            if (d.OnlyThisPlayer) Mark(LeavingGuest, d.Player.NetworkId, d.Message);
+            else Mark(LeavingPc, d.Player.ConnectionId, d.Message);
+            AuditLog.Write(by, d.OnlyThisPlayer ? "kick player" : "kick pc", target, d.Message ?? "");
+        });
 
         internal static Api.Result Check(PlayerEntry e)
         {
@@ -53,21 +71,37 @@ namespace HostTools
             var r = Check(e);
             if (r != Api.Result.Done) return r;
             var leaving = Leaving(e, scope, out var effective);
-            if (effective == Api.KickScope.Player)
-            {
-                if (PendingGuests.Contains(e.Player.NetworkId)) return Api.Result.Done;
-                if (!CanDropGuest()) return Api.Result.Failed;
-                AuditLog.Write(actor, "kick player", $"{Target(e)} (only this guest leaves)", reason);
-                DropGuestLater(e, message);
-                Api.RaiseKicked(e.Player, e.Id, e.Name, reason, actor);
-                return Api.Result.Done;
-            }
-            if (Pending.Contains(e.Connection)) return Api.Result.Done;   // already on its way out
-            AuditLog.Write(actor, "kick pc", $"{Names(leaving)} {e.Id} (whole PC leaves)", reason);
-            Disconnect(e.Connection, message);
+            bool guest = effective == Api.KickScope.Player;
+            string msg = string.IsNullOrWhiteSpace(message) ? null : message.Trim();
+            var d = e.Player.Disconnect(HostToolsPlugin.Instance, msg, onlyThisPlayer: guest);
+            if (d == ModDisconnectResult.AlreadyLeaving) return Api.Result.Done;   // already on its way out: no second line or event
+            if (d != ModDisconnectResult.Done) return Of(d);
+            if (guest) Mark(LeavingGuest, e.Player.NetworkId, msg);
+            else Mark(LeavingPc, e.Player.ConnectionId, msg);
+            AuditLog.Write(actor, guest ? "kick player" : "kick pc",
+                guest ? $"{Target(e)} (only this guest leaves)" : $"{Names(leaving)} {e.Id} (whole PC leaves)", reason);
             Api.RaiseKicked(e.Player, e.Id, e.Name, reason, actor);
             return Api.Result.Done;
         }
+
+        private static Api.Result Of(ModDisconnectResult d)
+        {
+            switch (d)
+            {
+                case ModDisconnectResult.Done:
+                case ModDisconnectResult.AlreadyLeaving: return Api.Result.Done;
+                case ModDisconnectResult.NotAuthority: return Api.Result.NotHost;
+                case ModDisconnectResult.ThisMachine: return Api.Result.OwnMachine;
+                case ModDisconnectResult.NoPlayer: return Api.Result.NoPlayer;
+                default: return Api.Result.Failed;
+            }
+        }
+
+        private static void Mark(Dictionary<uint, float> marks, uint key, string message) =>
+            marks[key] = Time.realtimeSinceStartup + (message != null ? MessageSeconds : 0f) + 2f;
+
+        private static bool Marked(Dictionary<uint, float> marks, uint key) =>
+            marks.TryGetValue(key, out var until) && Time.realtimeSinceStartup < until;
 
         internal static Api.Result Ban(PlayerEntry e, string reason, string message, string actor)
         {
@@ -80,7 +114,14 @@ namespace HostTools
                 AuditLog.Write(actor, "ban", Target(e), reason);
                 Api.RaiseBanned(e.Player, e.Id, e.Name, reason, actor);
             }
-            if (!Pending.Contains(e.Connection)) Disconnect(e.Connection, message);
+            if (!IsLeavingPc(e))
+            {
+                string msg = string.IsNullOrWhiteSpace(message) ? null : message.Trim();
+                var d = e.Player.Disconnect(HostToolsPlugin.Instance, msg);
+                if (d == ModDisconnectResult.Done) Mark(LeavingPc, e.Player.ConnectionId, msg);
+                else if (d != ModDisconnectResult.AlreadyLeaving)
+                    HostToolsPlugin.L.LogWarning($"The ban of {e.Name} is saved, but their PC couldn't be disconnected ({d}).");
+            }
             return added ? Api.Result.Done : Api.Result.AlreadyBanned;
         }
 
@@ -93,9 +134,12 @@ namespace HostTools
             Api.RaiseBanned(null, id, name, reason, actor);
             // Someone with that ID may be playing right now. Only in a custom game: the plain Host button stays vanilla (D86).
             if (CustomSession.Active)
+            {
+                var done = new HashSet<uint>();   // once per PC, guests included
                 foreach (var e in Roster.Read())
-                    if (!e.OnHostMachine && e.Id.Known && e.Id.Key == id.Key && e.Connection != null && !Pending.Contains(e.Connection))
-                        Disconnect(e.Connection, null);
+                    if (!e.OnHostMachine && e.Id.Known && e.Id.Key == id.Key && e.Connection != null && !IsLeavingPc(e))
+                        if (done.Add(e.Player.ConnectionId)) e.Player.Disconnect(HostToolsPlugin.Instance, null);
+            }
             return Api.Result.Done;
         }
 
@@ -107,87 +151,11 @@ namespace HostTools
             return Api.Result.Done;
         }
 
-        /// <summary>
-        /// Takes one split-screen guest of another machine out of the game, the rest of that machine stays: the private
-        /// <c>LocalPlayerManager.ServerRequestLocalPlayerDropout(data, owner)</c> with a LocalPlayerMessage, which also keeps the
-        /// server's joined-guest list and the EOS LOCAL_PLAYERS count right (game run 2: works, the guest's machine shows no text
-        /// and its join prompt comes back). The host's own guests leave with the game's own drop-out.
-        /// </summary>
-        internal static Api.Result DropGuest(PlayerEntry e, string actor)
-        {
-            var r = DropGuestNow(e);
-            if (r == Api.Result.Done) AuditLog.Write(actor, "drop guest", Target(e), "");
-            return r;
-        }
+        internal static void ForgetPending() { LeavingPc.Clear(); LeavingGuest.Clear(); }
 
-        private static bool CanDropGuest() =>
-            GameRefs.GuestDropout != null && GameRefs.LocalPlayerMessage != null && GameRefs.MsgLocalId != null
-            && GameRefs.MsgControllerId != null && GameRefs.MsgName != null;
+        private static bool IsLeavingPc(PlayerEntry e) => e != null && Marked(LeavingPc, e.Player.ConnectionId);
 
-        private static Api.Result DropGuestNow(PlayerEntry e)
-        {
-            var r = Check(e);
-            if (r != Api.Result.Done) return r;
-            if (!e.IsGuest) return Api.Result.NotAGuest;
-            if (!CanDropGuest()) return Api.Result.Failed;
-            var pc = e.Player.GameController as PlayerController;
-            if (pc == null || pc.networkObject == null) return Api.Result.NoPlayer;
-            object msg = Activator.CreateInstance(GameRefs.LocalPlayerMessage);
-            GameRefs.MsgLocalId.SetValue(msg, pc.GetLocalPlayerid());
-            GameRefs.MsgControllerId.SetValue(msg, pc.networkObject.GetNetworkID());
-            GameRefs.MsgName.SetValue(msg, pc.GetPlayerName() ?? "");
-            var data = SerializerDeserializerExtensions.Serialize((IHawkMessage)msg);
-            GameRefs.GuestDropout.Invoke(UnitySingleton<LocalPlayerManager>.Instance, new object[] { data, e.Connection });
-            return Api.Result.Done;
-        }
-
-        /// <summary>The message to that PC (one banner for all its players), then the guest's drop-out after <see cref="MessageSeconds"/>; no message: at once.</summary>
-        private static void DropGuestLater(PlayerEntry e, string message)
-        {
-            if (string.IsNullOrWhiteSpace(message) || !Notices.ToMachine(e.Connection, message.Trim()))
-            {
-                DropGuestNow(e);
-                return;
-            }
-            uint id = e.Player.NetworkId;
-            PendingGuests.Add(id);
-            HostToolsPlugin.After(MessageSeconds, "delayed guest drop", () =>
-            {
-                bool was = PendingGuests.Remove(id);
-                if (!was || !Session.IsOnlineHost) return;
-                var now = Roster.Read().FirstOrDefault(x => x.Player.NetworkId == id);
-                if (now != null) DropGuestNow(now);
-            });
-        }
-
-        internal static void ForgetPending() { Pending.Clear(); PendingGuests.Clear(); }
-
-        internal static bool IsLeaving(HawkConnection c) => c != null && Pending.Contains(c);
-
-        internal static bool IsLeaving(PlayerEntry e) => e != null && (IsLeaving(e.Connection) || PendingGuests.Contains(e.Player.NetworkId));
-
-        private static void Disconnect(HawkConnection c, string message)
-        {
-            if (c == null || c.Me || c.IsHost) return;   // never the host's own connection
-            if (string.IsNullOrWhiteSpace(message) || !Notices.ToMachine(c, message.Trim()))
-            {
-                KickNow(c);
-                return;
-            }
-            Pending.Add(c);
-            HostToolsPlugin.After(MessageSeconds, "delayed kick", () =>
-            {
-                bool wasPending = Pending.Remove(c);
-                var hn = Session.Manager;
-                if (wasPending && Session.IsOnlineHost && hn != null && hn.GetPlayers().Contains(c)) KickNow(c);
-            });
-        }
-
-        private static void KickNow(HawkConnection c)
-        {
-            var wnm = WobblyNetworkManager.InstanceExists ? WobblyNetworkManager.Instance : null;
-            if (wnm != null) wnm.KickPlayer(c);   // DisconnectPlayer(c, 0): the vanilla client shows "kicked"
-        }
+        internal static bool IsLeaving(PlayerEntry e) => e != null && (IsLeavingPc(e) || Marked(LeavingGuest, e.Player.NetworkId));
 
         internal static string Target(PlayerEntry e) => $"{e.Name} {e.Id}{(e.IsGuest ? " guest" : "")}";
     }

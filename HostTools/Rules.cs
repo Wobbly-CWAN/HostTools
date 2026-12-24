@@ -11,6 +11,9 @@ namespace HostTools
     internal static class Staff
     {
         internal static bool IsStaff(HawkConnection c) => c == null || c.Me || c.IsHost;
+
+        /// <summary>For now the host's PC (its split-screen players included); the staff list is 1.1. Meaningful on the host only.</summary>
+        internal static bool IsStaff(ModPlayer p) => p != null && p.IsLocal;
     }
 
     /// <summary>
@@ -170,7 +173,8 @@ namespace HostTools
                 if (!LastBanner.TryGetValue(info.sender, out var t) || Time.realtimeSinceStartup - t > 10f)
                 {
                     LastBanner[info.sender] = Time.realtimeSinceStartup;
-                    Notices.ToMachine(info.sender, Settings.TravelRefusedText.Value);
+                    var who = Net.PlayerFor(pc);
+                    if (who != null) ModNotify.Banner(HostToolsPlugin.Instance, who, Settings.TravelRefusedText.Value);
                     AuditLog.Write("host", "trip declined", $"{pc.GetPlayerName()} {PlatformIds.Of(info.sender)}", "travel is for staff");
                 }
                 return false;
@@ -236,7 +240,8 @@ namespace HostTools
                 float now = Time.realtimeSinceStartup;
                 if (LastSpawn.TryGetValue(netId, out var last) && now - last < wait)
                 {
-                    Notices.ToMachine(info.sender, $"Phone box: wait {Mathf.CeilToInt(wait - (now - last))} s for the next vehicle.");
+                    var who = Net.PlayerFor(pc);
+                    if (who != null) ModNotify.Banner(HostToolsPlugin.Instance, who, $"Phone box: wait {Mathf.CeilToInt(wait - (now - last))} s for the next vehicle.");
                     box.RequestExit(pc);   // as the game does before spawning, so the player isn't left sitting in the box
                     return false;
                 }

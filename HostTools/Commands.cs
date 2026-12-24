@@ -7,10 +7,22 @@ using ModdingToolkit;
 
 namespace HostTools
 {
+    /// <summary>The capability of each command, answered by Host Tools' policy.</summary>
+    internal static class Caps
+    {
+        internal const string Players = "hosttools.players";
+        internal const string Kick = "hosttools.kick";
+        internal const string KickPc = "hosttools.kickpc";
+        internal const string Ban = "hosttools.ban";
+        internal const string Announce = "hosttools.announce";
+        internal const string Lock = "hosttools.lock";
+        internal const string Money = "hosttools.money";
+    }
+
     /// <summary>
-    /// Console commands (F6), host only, through the same services as the Server menu (D42, D86). Settings come with the toolkit's
-    /// <c>config cwan.hosttools</c> (D45). The console splits arguments on spaces and commas, so text is put back together from the
-    /// words; quote text with spaces (the console takes at most four quoted pieces).
+    /// Console commands (F6), through the same services as the Server menu (D42, D86). Settings come with the toolkit's
+    /// <c>config cwan.hosttools</c> (D45). The toolkit's parser keeps quoted text whole, commas included, with no argument limit.
+    /// Commands run on the host. Each command has a <c>hosttools.*</c> capability that Host Tools' policy answers.
     /// </summary>
     internal static class Commands
     {
@@ -19,35 +31,42 @@ namespace HostTools
         internal static void Init(HostToolsPlugin plugin)
         {
             _plugin = plugin;
-            Add("players", "players: lists the players grouped by PC, each PC with its platform and ID, the host's PC marked, guests marked (host of a custom game)", Players);
-            // Two commands, not a --pc flag: the console takes at most 4 arguments (the library's limit), and
-            // "kick <player> <reason> --pc --say <message>" is 5 (two-PC run, 2026-12-18).
-            Add("kick", "kick <player> [reason] [--say <message>]: kicks that player; a split-screen guest leaves alone, a PC's first player takes their whole PC; --say shows the message to that PC first", c => KickOrBan(c, false, false));
-            Add("kickpc", "kickpc <player> [reason] [--say <message>]: kicks the player's whole PC (everyone playing on it); --say shows the message to that PC first", c => KickOrBan(c, false, true));
-            Add("ban", "ban <player> [reason] [--say <message>]: bans a player's PC by its platform ID and kicks it", c => KickOrBan(c, true, true));
+            AddCmd("players", Caps.Players, "players: everyone here, grouped by PC, with each PC's platform ID; guests and players being kicked are marked", Players);
+            AddCmd("kick", Caps.Kick, "kick <player> [\"reason\"] [--say \"message\"]: a split-screen guest leaves alone, a PC's first player takes the whole PC", c => KickOrBan(c, false, false));
+            AddCmd("kickpc", Caps.KickPc, "kickpc <player> [\"reason\"] [--say \"message\"]: kicks everyone on that player's PC; --say shows them the message first", c => KickOrBan(c, false, true));
+            AddCmd("ban", Caps.Ban, "ban <player> [\"reason\"] [--say \"message\"]: bans that PC's platform ID and kicks it; quote texts with spaces", c => KickOrBan(c, true, true));
             Add("unban", "unban <id or number from bans>: lifts a ban", Unban);
             Add("bans", "bans: lists the bans, newest first", BansList);
-            Add("announce", "announce <text>: a banner on every PC now (no text: the configured announcement)", Announce);
-            Add("lock", "lock time [hour 0-24] | lock weather [name or number] | lock time|weather off: holds the time or weather", Lock);
-            // Cheats Menu has an "unlock" command too; whichever mod loads first keeps the name. "lock time off" always works.
-            if (!ModConsole.Add(plugin, "unlock", "unlock time|weather: lets the time or weather move again (also: lock time off)", c => Unlock(c, 0)))
-                HostToolsPlugin.L.LogInfo("Console: \"unlock\" belongs to another mod here; use \"lock time off\" and \"lock weather off\".");
+            AddCmd("announce", Caps.Announce, "announce [\"text\"]: a banner on every PC now (no text: the configured announcement)", Announce);
+            AddCmd("lock", Caps.Lock, "lock time [0-24|off] | lock weather [name|number|off]: holds the time or the weather (no value: what it is now)", Lock);
         }
 
         private static void Add(string name, string help, Action<ConsoleCall> run)
         {
-            if (!ModConsole.Add(_plugin, name, help, run)) HostToolsPlugin.L.LogWarning($"Console: the command \"{name}\" couldn't be added (another mod has it).");
+            if (!ModConsole.Add(_plugin, name, help, CommandAudit.Wrap(run))) HostToolsPlugin.L.LogWarning($"Console: the command \"{name}\" couldn't be added (another mod has it).");
         }
 
-        private static bool Host(ConsoleCall c)
+        private static void AddCmd(string name, string cap, string help, Action<ConsoleCall> run)
         {
-            if (!Session.IsOnlineHost) { c.Error("Only the host of an online game can do that."); return false; }
-            if (!CustomSession.Active) { c.Error(Texts.Of(Api.Result.NotCustomSession)); return false; }
-            if (c.Player != null && !c.Player.CanChangeHostRules) { c.Error("Only the host's first player can do that."); return false; }
+            var cmd = new ModCommand(name, help, CommandAudit.Wrap(run)) { Audience = ModAudience.HostOnly, Runs = ModCommandRuns.OnHost, Capability = cap };
+            if (!ModConsole.Add(_plugin, cmd)) HostToolsPlugin.L.LogWarning($"Console: the command \"{name}\" couldn't be added (another mod has it).");
+        }
+
+        internal static bool Host(ConsoleCall c)
+        {
+            if (!Session.IsOnlineHost) { c.Refuse("Only the host of an online game can do that."); return false; }
+            if (!CustomSession.Active) { c.Refuse(Texts.Of(Api.Result.NotCustomSession)); return false; }
             return true;
         }
 
-        private static string Actor(ConsoleCall c) => (c.Player?.Name ?? "host") + " (console)";
+        // Rules (not the host, not a custom game, the host's own PC) refuse; anything else is an error.
+        private static void Fail(ConsoleCall c, Api.Result r)
+        {
+            if (r == Api.Result.NotHost || r == Api.Result.NotCustomSession || r == Api.Result.OwnMachine) c.Refuse(Texts.Of(r));
+            else c.Error(Texts.Of(r));
+        }
+
+        private static string Actor(ConsoleCall c) => CommandAudit.ActorOf(c.Player, c.From != null);
 
         private static void Players(ConsoleCall c)
         {
@@ -90,29 +109,29 @@ namespace HostTools
         private static void KickOrBan(ConsoleCall c, bool ban, bool pcCommand)
         {
             if (!Host(c)) return;
-            SplitKickArgs(c.Args, out var who, out var reason, out var message, out var wholePc);
+            SplitKickArgs(c.Words, out var who, out var reason, out var message, out var wholePc);
             wholePc |= pcCommand;
             var e = Roster.Find(who, out var why);
             if (e == null) { c.Error(why); return; }
+            var scope = ban || wholePc ? Api.KickScope.Pc : Api.KickScope.Player;
+            var leaving = Moderation.Leaving(e, scope, out var effective);
+            // Everyone who would leave is a target, so the policy checks each one and the audit reports them.
+            if (!c.Require(ban ? Caps.Ban : pcCommand ? Caps.KickPc : Caps.Kick, leaving.Select(x => x.Player).ToList())) return;
             string when = string.IsNullOrWhiteSpace(message) ? "now" : $"in {Moderation.MessageSeconds:0} s, after the message";
             if (ban)
             {
                 var rb = Moderation.Ban(e, reason, message, Actor(c));
-                if (rb != Api.Result.Done) { c.Error(Texts.Of(rb)); return; }
-                c.Reply($"Banned {e.Name} ({e.Id}); their PC leaves {when}: {Moderation.Names(Moderation.Leaving(e, Api.KickScope.Pc, out _))}.");
+                if (rb != Api.Result.Done) { Fail(c, rb); return; }
+                c.Reply($"Banned {e.Name} ({e.Id}); their PC leaves {when}: {Moderation.Names(leaving)}.");
                 return;
             }
-            var ck = Moderation.Check(e);
-            if (ck != Api.Result.Done && !ban) { c.Error(Texts.Of(ck)); return; }
-            var scope = wholePc ? Api.KickScope.Pc : Api.KickScope.Player;
-            var leaving = Moderation.Leaving(e, scope, out var effective);
+            var r = Moderation.Kick(e, scope, reason, message, Actor(c));
+            if (r != Api.Result.Done) { Fail(c, r); return; }
             string note = scope == Api.KickScope.Player && effective == Api.KickScope.Pc
                 ? $" {e.Name} is their PC's first player and can't leave alone, so the whole PC goes." : "";
             c.Reply(effective == Api.KickScope.Player
                 ? $"Kicked {e.Name} ({e.Id}) only; the rest of their PC stays. Leaves {when}: {Moderation.Names(leaving)}."
                 : $"Kicked the whole PC {e.Id}; leaves {when}: {Moderation.Names(leaving)}.{note}");
-            var r = Moderation.Kick(e, scope, reason, message, Actor(c));
-            if (r != Api.Result.Done) c.Error(Texts.Of(r));
         }
 
         private static void BansList(ConsoleCall c)
@@ -153,7 +172,7 @@ namespace HostTools
         private static void Announce(ConsoleCall c)
         {
             if (!Host(c)) return;
-            string text = c.Args.Count > 0 ? string.Join(" ", c.Args) : Settings.AnnounceMessage.Value;
+            string text = c.Words.Count > 0 ? string.Join(" ", c.Words) : Settings.AnnounceMessage.Value;
             if (Announcements.SendNow(text, Actor(c))) c.Reply("Announced: " + text.Trim());
             else c.Error("Nothing sent (no text, or no banner here yet).");
         }
@@ -161,9 +180,9 @@ namespace HostTools
         private static void Lock(ConsoleCall c)
         {
             if (!Host(c)) return;
-            string what = c.Args.Count > 0 ? c.Args[0].ToLowerInvariant() : "";
-            string value = c.Args.Count > 1 ? string.Join(" ", c.Args.Skip(1)).Trim() : null;
-            if (value != null && value.Equals("off", StringComparison.OrdinalIgnoreCase)) { Unlock(c, 0); return; }
+            string what = c.Words.Count > 0 ? c.Words[0].ToLowerInvariant() : "";
+            string value = c.Words.Count > 1 ? string.Join(" ", c.Words.Skip(1)).Trim() : null;
+            if (value != null && value.Equals("off", StringComparison.OrdinalIgnoreCase)) { LockOff(c, what); return; }
             if (what == "time")
             {
                 float? hour = null;
@@ -188,13 +207,12 @@ namespace HostTools
             }
         }
 
-        private static void Unlock(ConsoleCall c, int argIndex)
+        private static void LockOff(ConsoleCall c, string what)
         {
             if (!Host(c)) return;
-            string what = c.Args.Count > argIndex ? c.Args[argIndex].ToLowerInvariant() : "";
             if (what == "time") c.Reply(WorldLocks.UnlockTime(Actor(c)));
             else if (what == "weather") c.Reply(WorldLocks.UnlockWeather(Actor(c)));
-            else c.Error("unlock time|weather");
+            else c.Error("lock time off | lock weather off");
         }
     }
 }

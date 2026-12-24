@@ -1,9 +1,10 @@
+using ModdingToolkit;
 using UnityEngine;
 
 namespace HostTools
 {
     /// <summary>
-    /// Announcements as the game's banner on every machine (<c>ServerQueuePrompt</c>; vanilla clients show it, plain or rich text,
+    /// Announcements as the game's banner on every machine (<c>ModNotify.BannerToAll</c>; vanilla clients show it, plain or rich text,
     /// queued banners play in order, about 3.5 s each). "Send now", and a repeat every N minutes while a custom game runs.
     /// The game keeps no banner history, so a missed one is gone.
     /// </summary>
@@ -14,7 +15,8 @@ namespace HostTools
         internal static bool SendNow(string text, string actor)
         {
             if (!CustomSession.Active || string.IsNullOrWhiteSpace(text)) return false;
-            if (!Notices.ToAll(text.Trim())) return false;
+            var r = ModNotify.BannerToAll(HostToolsPlugin.Instance, text.Trim());
+            if (r != ModSendResult.Queued && r != ModSendResult.RanHere) return false;
             AuditLog.Write(actor, "announce", "", text.Trim());
             return true;
         }
@@ -28,7 +30,7 @@ namespace HostTools
             if (Time.realtimeSinceStartup < _next) return;
             Restart();
             string text = Settings.AnnounceMessage.Value;
-            if (!string.IsNullOrWhiteSpace(text)) Notices.ToAll(text.Trim());   // repeats aren't audited, only the switch is
+            if (!string.IsNullOrWhiteSpace(text)) ModNotify.BannerToAll(HostToolsPlugin.Instance, text.Trim());   // repeats aren't audited, only the switch is
         }
     }
 }

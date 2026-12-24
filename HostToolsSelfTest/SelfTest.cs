@@ -323,21 +323,129 @@ namespace HostToolsSelfTest
             playerMax = lobby.GetType().GetMethod("GetData", new[] { typeof(string) })?.Invoke(lobby, new object[] { "playermaxcount" }) as string;
         }
 
+        // ---------------------------------------------------------------- audit marks
+
+        private static HostTools.Api.AuditEntry Mark() => HostTools.Api.ReadAudit(1).FirstOrDefault();
+
+        /// <summary>The entries written after <paramref name="mark"/>, newest first.</summary>
+        private static List<HostTools.Api.AuditEntry> Since(HostTools.Api.AuditEntry mark) =>
+            HostTools.Api.ReadAudit(100).TakeWhile(x => !ReferenceEquals(x, mark)).ToList();
+
         // ---------------------------------------------------------------- console
 
         private IEnumerator ConsoleChecks()
         {
             var me = LocalPc(0);
             string name = me ? me.GetPlayerName() : "?";
+            var mark = Mark();
             yield return Answers("players", $"1 of {TestCap} players", name, "PC 1:", "[host's PC], 1 player");
+            Check("a clean players isn't audited", !Since(mark).Any(x => x.Action == "cmd players"), string.Join(" | ", Since(mark)));
             yield return Answers("bans", "bans");
-            yield return Answers($"config {ModGuid}", "Server.MaxPlayers", "Dev.TreatEveryHostAsCustom", "Rules.TravelStaffOnly", "World.LockTime", "Announce.Message");
+            yield return Answers($"config {ModGuid}", "Server.MaxPlayers", "Dev.TreatEveryHostAsCustom", "Rules.TravelStaffOnly", "Rules.CheatsAllowed", "World.LockTime", "Announce.Message");
+            var kicks = Mark();
             yield return Answers("kick 1", "your PC");          // the host's own player is refused
             yield return Answers("kickpc 1", "your PC");
             yield return Answers("kick nobody-here", "No player");
+            yield return Answers("kick nobody-here \"a, b\"", "No player 'nobody-here'");   // a quoted comma doesn't split the name
+            var audited = Since(kicks).Where(x => x.Action.StartsWith("cmd kick")).ToList();
+            Check("each console kick is audited once", audited.Count == 4, string.Join(" | ", audited));
+            Check("the audit line says how the last kick ended and what was typed",
+                audited.Count > 0 && audited[0].Reason.StartsWith("Error: No player 'nobody-here'") && audited[0].Reason.EndsWith("| kick nobody-here \"a, b\""),
+                audited.Count > 0 ? audited[0].Reason : "no entry");
+            Check("a kick of your own PC is audited as refused", audited.Count == 4 && audited[3].Reason.StartsWith("Refused: "), audited.Count == 4 ? audited[3].Reason : "count " + audited.Count);
             yield return Answers("lock", "lock time");          // usage and the weather list
             var mod = Net.LocalPlayers.FirstOrDefault();
             Check("the API refuses to kick the host's own player", mod != null && HostTools.Api.Kick(mod, "test") == HostTools.Api.Result.OwnMachine);
+            Check("Host Tools has money <player>", !ModConsole.AddOthers(this, new ModCommand("money", "x", _ => { })));
+            if (mod == null) Check("a local player for the permission checks", false);
+            else
+            {
+                var kick = ModPermissions.Can(mod, "hosttools.kick");
+                Check("the host's player 1 may kick", kick.State == ModPermissionState.Yes, $"{kick.State} {kick.Reason}");
+                var money = ModPermissions.Can(mod, "hosttools.money");
+                Info($"hosttools.money for the host's player 1: {money.State} {money.Reason}");
+                Check("the host's player 1 may use money <player>, or only the cheats being off stops it",
+                    money.State == ModPermissionState.Yes || money.State == ModPermissionState.No && (money.Reason ?? "").Contains("Cheats are off"),
+                    $"{money.State} {money.Reason}");
+            }
+            PolicyTable();
+            AuditFormatTable();
+            AmountTable();
+        }
+
+        private static MethodInfo Internal(string type, string method) =>
+            typeof(HostTools.Api).Assembly.GetType(type)?.GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static);
+
+        /// <summary>The policy's rules alone (Policy.Decide), one check a row: 0 no opinion, 1 allow, 2 deny.</summary>
+        private void PolicyTable()
+        {
+            const string notStaff = "Only staff can do that on this server.", cheatsOff = "Cheats aren't allowed on this server.";
+            const string aimHost = "Staff can't aim at the host's players.", aimStaff = "Staff can't aim at other staff.";
+            const string kick = "hosttools.kick", money = "moddingtoolkit.money", cheats = "moddingtoolkit.cheats";
+            var yes = new[] { true };
+            var no = new[] { false };
+            var none = new bool[0];
+            var decide = Internal("HostTools.Policy", "Decide");
+            void Row(int n, bool custom, bool host, bool staff, bool needs, string cap, bool allowed, bool[] onHostPc, bool[] isStaff, int kind, string why = null)
+            {
+                string row = $"policy: {n}. custom {custom}, host {host}, staff {staff}, needs cheats {needs}, {cap}, cheats allowed {allowed}, "
+                             + $"targets on the host's PC [{string.Join(",", onHostPc)}], staff targets [{string.Join(",", isStaff)}]";
+                if (decide == null) { Check(row, false, "Policy.Decide not found"); return; }
+                var args = new object[] { custom, host, staff, needs, cap, allowed, onHostPc, isStaff, null };
+                int got = (int)decide.Invoke(null, args);
+                Check(row, got == kind && (string)args[8] == why, $"got {got} '{args[8]}', expected {kind} '{why}'");
+            }
+            Row(1, false, false, false, false, kick, true, none, none, 0);
+            Row(2, true, false, false, false, kick, true, no, no, 2, notStaff);
+            Row(3, true, false, true, false, kick, true, yes, yes, 2, aimHost);
+            Row(4, true, false, true, false, kick, true, no, yes, 2, aimStaff);
+            Row(5, true, true, true, false, kick, true, yes, yes, 1);
+            Row(6, true, false, true, true, money, false, none, none, 2, cheatsOff);
+            Row(7, true, true, true, true, money, false, none, none, 0);
+            Row(8, true, false, true, false, cheats, false, none, none, 2, cheatsOff);
+            Row(9, true, false, true, false, cheats, true, none, none, 1);
+            Row(10, true, false, false, false, cheats, true, none, none, 0);
+            Row(11, true, false, false, true, money, true, none, none, 0);
+            Row(12, true, false, false, true, "hosttools.money", false, yes, yes, 2, notStaff);
+        }
+
+        private void AuditFormatTable()
+        {
+            var format = Internal("HostTools.CommandAudit", "Format");
+            string[] Line(string name, int kind, string pc, string command, string[] words, string targets, ModCommandResult result, string reason, string outcome) =>
+                format?.Invoke(null, new object[] { name, kind, pc, command, words, targets, result, reason, outcome }) as string[];
+            string Shown(string[] f) => f == null ? "CommandAudit.Format not found" : string.Join(" / ", f);
+
+            var typed = Line("Tibi", 0, "", "kick", new[] { "2", "tpc reason", "--say", "tpc bye" }, "Anna DirectIp:1.2.3.4", ModCommandResult.Ran, null, null);
+            Check("audit format: a typed kick", typed != null && typed.SequenceEqual(new[] { "Tibi (console)", "cmd kick", "Anna DirectIp:1.2.3.4", "Ran | kick 2 \"tpc reason\" --say \"tpc bye\"" }), Shown(typed));
+            var refused = Line("Anna", 1, "DirectIp:1.2.3.4", "players", new string[0], "", ModCommandResult.Refused, "Only staff can do that on this server.", null);
+            Check("audit format: a forwarded line refused", refused != null && refused[0] == "Anna (console, from DirectIp:1.2.3.4)"
+                && refused[3] == "Refused: Only staff can do that on this server. | players", Shown(refused));
+            var reported = Line("Anna", 2, "DirectIp:1.2.3.4", "money", new[] { "-1" }, "", ModCommandResult.Ran, "Anna: 1,200 -> 1,199", null);
+            Check("audit format: a line a client reports", reported != null && reported[0] == "Anna (reported by DirectIp:1.2.3.4)"
+                && reported[3] == "Reported: Anna: 1,200 -> 1,199 | money -1", Shown(reported));
+            var gift = Line("Tibi", 0, "", "money", new[] { "Anna", "+500" }, "Anna DirectIp:1.2.3.4", ModCommandResult.Ran, null, "Accepted: 1,200 -> 1,700");
+            Check("audit format: a money outcome", gift != null && gift[3] == "Accepted: 1,200 -> 1,700 | money Anna +500", Shown(gift));
+        }
+
+        private void AmountTable()
+        {
+            var parse = Internal("HostTools.MoneyCommand", "Parse");
+            void Row(string word, bool ok, bool set, int amount, string error = null)
+            {
+                if (parse == null) { Check($"money amount '{word}'", false, "MoneyCommand.Parse not found"); return; }
+                var args = new object[] { word, false, 0, null };
+                bool got = (bool)parse.Invoke(null, args);
+                bool match = got == ok && (ok ? (bool)args[1] == set && (int)args[2] == amount : error == null || (string)args[3] == error);
+                Check($"money amount '{word}'", match, $"ok {got}, set {args[1]}, amount {args[2]}, error '{args[3]}'");
+            }
+            Row("+500", true, false, 500);
+            Row("-1,000", true, false, -1000);
+            Row("500", true, true, 500);
+            Row("0", true, true, 0);
+            Row("+0", false, false, 0, "Nothing to change.");
+            Row("abc", false, false, 0);
+            Row("3000000000", false, false, 0, "At most 2,147,483,647.");
         }
 
         /// <summary>Runs a console line and checks that what it printed contains every one of <paramref name="expect"/>.</summary>
@@ -503,8 +611,9 @@ namespace HostToolsSelfTest
         private IEnumerator AnnounceCheck()
         {
             yield return Until(() => !UnitySingleton<UINotificationCanvas>.Instance.IsPromptShowing(), 15f);
-            const string text = "Host Tools self-test announcement";
-            Cmd("announce " + text);
+            const string text = "Host Tools self-test, with a comma";
+            var mark = Mark();
+            Cmd("announce \"" + text + "\"");
             var o = new Outcome();
             yield return Until(() => UnitySingleton<UINotificationCanvas>.Instance.IsPromptShowing(), 10f, o);
             yield return Wait(0.5f);
@@ -512,6 +621,7 @@ namespace HostToolsSelfTest
             if (o.Ok) yield return Shot("announcement");
             Check("the announcement shows as the game's banner", o.Ok && shown == text, $"'{shown}'");
             Check("and is audited", HostTools.Api.ReadAudit(3).Any(x => x.Action == "announce" && x.Reason == text));
+            Check("an announce that ran is audited once, by its action", !Since(mark).Any(x => x.Action == "cmd announce"), string.Join(" | ", Since(mark)));
             yield return Until(() => !UnitySingleton<UINotificationCanvas>.Instance.IsPromptShowing(), 15f);
         }
 
@@ -554,6 +664,9 @@ namespace HostToolsSelfTest
             Check("and still after 3 s", Mathf.Abs(Mathf.DeltaAngle(d.GetTimeOfDay(), 90f)) < 1f && Array.IndexOf(all, w.GetCurrentWeatherData()) == pick,
                 $"time {d.GetTimeOfDay():F1}, weather {Array.IndexOf(all, w.GetCurrentWeatherData())}");
 
+            Cmd("unlock time");
+            yield return Frames(3);
+            Check("unlock isn't Host Tools' command any more; lock time off is", HostToolsSetting<bool>("World", "LockTime"));
             Cmd("lock time off");
             Cmd("lock weather off");
             yield return Wait(1.5f);
@@ -611,8 +724,10 @@ namespace HostToolsSelfTest
             Check("vanilla: no Host Tools joins hold", OurHandles(hn) == 0, $"our handles {OurHandles(hn)}");
             var d = DayNightCycle.Instance;
             Check("vanilla: a time lock left on doesn't stop the clock", d && d.GetSpeed() > 0f, d ? $"speed {d.GetSpeed()}" : "no clock");
+            var mark = Mark();
             yield return Answers("kick 1 test", "Host Button");
             yield return Answers("announce hello", "Host Button");
+            Check("a vanilla game writes no command audit lines (D86)", !Since(mark).Any(x => x.Action.StartsWith("cmd ")), string.Join(" | ", Since(mark)));
             Info("leaving the vanilla game");
             try { WobblyNetworkManager.Instance?.Disconnect(); UnitySingleton<GameInstance>.Instance.Load(LoadScene.MainMenu); }
             catch (Exception e) { Info("leave failed: " + e.Message); }

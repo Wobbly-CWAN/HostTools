@@ -364,18 +364,12 @@ namespace HostToolsEosTest
 
         private IEnumerator PrivateBanner()
         {
-            var conn = ClientConnection();
-            if (conn == null) { Check("the client's connection for the banner", false); yield break; }
             string text = "Host Tools cross-platform test: private banner " + UnityEngine.Random.Range(100, 1000);
             float t = Now;
-            bool sent = false;
-            try
-            {
-                var to = typeof(HostTools.Api).Assembly.GetType("HostTools.Notices")?.GetMethod("ToMachine", BindingFlags.NonPublic | BindingFlags.Static);
-                sent = to != null && (bool)to.Invoke(null, new object[] { conn, text });
-            }
-            catch (Exception e) { Info("Notices.ToMachine threw: " + e.GetBaseException().Message); }
-            Check("Host Tools' Notices sends a banner to the client's PC only", sent);
+            var client = Net.Players.FirstOrDefault(p => !p.IsLocal);
+            var r = client == null ? ModSendResult.Failed : ModNotify.Banner(this, client, text);
+            bool sent = r == ModSendResult.Queued;
+            Check("the toolkit's banner (as Host Tools sends it) goes to the client's PC", sent, r.ToString());
             Info($"private banner sent: '{text}' (the client's log should show it)");
             yield return Wait(8f);
             Check("the host never shows the private banner", BannerAt(text, t - 1f) < 0f, BannersSince(t - 1f));

@@ -18,6 +18,7 @@ namespace HostTools
         internal static ConfigEntry<bool> TravelStaffOnly;
         internal static ConfigEntry<string> TravelRefusedText;
         internal static ConfigEntry<int> PhoneBoxCooldown;
+        internal static ConfigEntry<bool> CheatsAllowed;
         internal static ConfigEntry<bool> LockTime;
         internal static ConfigEntry<float> LockedHour;
         internal static ConfigEntry<bool> LockWeather;
@@ -47,8 +48,10 @@ namespace HostTools
             TravelRefusedText = c.Bind("Rules", "TravelRefusedText", "Space and the Arcade are for staff on this server.",
                 "Banner shown on the machine of a player whose trip was declined (the game's own prompt can only say \"had an error\").");
             PhoneBoxCooldown = c.Bind("Rules", "PhoneBoxCooldown", 30, new ConfigDescription(
-                "Seconds a player waits between vehicles from a phone box (0: no wait). The host's own players don't wait.",
+                "Seconds a player waits between vehicles from a phone box (0: no wait). The host's own players don't wait. It covers phone boxes only: props spawned with Cheats Menu don't wait.",
                 new AcceptableValueRange<int>(0, 600)));
+            CheatsAllowed = c.Bind("Rules", "CheatsAllowed", true,
+                "Cheats on this server (custom games). Off: only the host's first player can turn cheats on or use cheat commands; staff and everyone else are refused.");
 
             LockTime = c.Bind("World", "LockTime", false, "Hold the time of day at LockedHour (custom games, host only). Sleeping doesn't move it.");
             LockedHour = c.Bind("World", "LockedHour", 12f, new ConfigDescription("Hour the time lock holds (0-24; 6 is sunrise, 12 noon).",

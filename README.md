@@ -2,7 +2,7 @@
 
 Bigger online games for Wobbly Life, and tools for the host to run them. Only the host needs the mod: everyone else joins with the plain game.
 
-Needs [ModdingToolkit](https://github.com/Wobbly-CWAN/ModdingToolkit) 0.4.7 or later. Game 1.2, the Steam exe and the Crossplay exe.
+Needs [ModdingToolkit](https://github.com/Wobbly-CWAN/ModdingToolkit) 0.4.10 or later. Game 1.2, the Steam exe and the Crossplay exe.
 
 ## Custom games only
 
@@ -14,6 +14,8 @@ On the main menu, open **World** and press **Custom Game** (next to Host). Host 
 - **Max players:** 2 to 16, split-screen players included. Players without mods can join.
 - **Lobby name:** the name in the game's server browser (empty: your name, as the game does).
 - **Friends only:** the game's own option.
+
+Players without mods can join, but some mods need everyone: walls past 2000 m need every player to have Playable Area Expansion (one player without it sets the edge back to 2000 m for all).
 
 Press **Start**, pick a save slot and a character as with Host, and the game is hosted with these settings.
 
@@ -42,12 +44,15 @@ Kick is the host's choice of scope. For a split-screen guest on another PC, **ki
 ## Rules
 
 - **Trips for staff only** (off by default): requests from other players to go to Space or the Arcade, or back, are declined. The game's own prompt can only say "had an error", so their PC also gets a banner with `Rules.TravelRefusedText`.
-- **Phone box:** a phone box won't spawn a vehicle for another PC's player (only a modded client could ask for that), and each player waits `Rules.PhoneBoxCooldown` seconds (30 by default) between vehicles. The host's own players don't wait.
+- **Phone box:** a phone box won't spawn a vehicle for another PC's player (only a modded client could ask for that), and each player waits `Rules.PhoneBoxCooldown` seconds (30 by default) between vehicles. The host's own players don't wait. It covers phone boxes only: a player with Cheats Menu can spawn props without waiting, where the host allows spawning.
 - **Time and weather locks:** hold the hour or the weather, also when everyone sleeps.
+- **Cheats allowed** (on by default): off, and only the host's first player can turn cheats on or use cheat commands.
 
 ## Console
 
-Open the console with F6. Commands work for the host's first player in a custom game. The console splits arguments on spaces and commas, so put text with spaces in quotes; it takes at most four quoted pieces.
+Open the console with F6. Host Tools' commands run on the host, in a custom game. Quoted text stays whole, commas included. A word `p1` to `p4` or `confirm` at the very end of a line picks a local player or confirms, so quote a message that ends in one of those.
+
+**Who can use them:** staff, which for now means the players on the host's PC. Staff can't aim a command at the host's players or at other staff; the host's first player can aim at anyone. Players on other PCs are told 'Only staff can do that on this server.'
 
 | Command | What it does |
 |---|---|
@@ -58,10 +63,10 @@ Open the console with F6. Commands work for the host's first player in a custom 
 | `unban <id>` | Lifts a ban, by ID or by the number from `bans` |
 | `bans` | Lists the bans |
 | `announce <text>` | A banner on every PC now. No text: the configured announcement |
-| `lock time [hour]`, `lock weather [name or number]` | Holds the time (0-24) or the weather. No value: what it is now. `lock` alone lists the weather names |
-| `unlock time`, `unlock weather` | Lets it move again. Same as `lock time off`. If another mod already has `unlock` (Cheats Menu does), use `lock ... off` |
+| `lock time [hour\|off]`, `lock weather [name or number\|off]` | Holds the time (0-24) or the weather; `off` lets it move again. No value: what it is now. `lock` alone lists the weather names |
+| `money <player> N\|+N\|-N` | Sets, gives or takes money for a player on another PC (cheats on). Taking applies at once. A gift waits for that player to accept on their screen (accepting switches achievements off in their save); without ModdingToolkit they can't get gifts |
 
-Examples: `kick 3 "griefing cars" --say "Please stop crashing into people"` (only player 3 if they're a guest), `kickpc 3 griefing` (their whole PC). The console takes at most four arguments and drops commas, even inside quotes, so write messages without commas for now.
+Examples: `kick 3 "griefing, cars" --say "Please stop, thanks"` and `kickpc 3 griefing`.
 
 Every setting is also reachable with the toolkit's `config` command, for example `config cwan.hosttools Server.MaxPlayers 12` or `config cwan.hosttools Announce.Message "Server restarts at 9"`.
 
@@ -70,7 +75,7 @@ Every setting is also reachable with the toolkit's `config` command, for example
 All under `BepInEx/config/`:
 - `cwan.hosttools.cfg`: the settings (last used values, also changed from the menu and the console).
 - `HostTools/bans.json`: the bans, for this PC's games in every world. The previous version is kept as `bans.json.bak`. A file that can't be read is copied aside and logged, never silently replaced.
-- `HostTools/audit.log`: one line per action (UTC time, who, what, target, reason), tab-separated. At 1 MB it moves to `audit.1.log`.
+- `HostTools/audit.log`: one line per action (UTC time, who, what, target, reason), tab-separated, and one per console command in a custom game: what `cmd <command>`, reason `<how it ended> | <the line>`; who says `(console)`, `(console, from <PC>)` or `(reported by <PC>)` for a line the player's own PC ran and only reported. At 1 MB it moves to `audit.1.log`.
 
 ## For other mods
 
@@ -86,12 +91,7 @@ dotnet build HostTools/HostTools.csproj -c Release
 
 The game's types come from the `WobblyLife.GameLibs` package (the Steam exe's). Anything private, and everything only the Crossplay exe has, is reached by reflection, so one DLL runs on both exes.
 
-**Toolkit dev builds.** To build against a toolkit that isn't on nuget.org yet, link a folder holding its dev package as `local-feed` in the repo root (gitignored), then pass its version and `NuGet.dev.Config`, which adds that folder for the toolkit package only:
-
-```
-ln -s <folder with WobblyCWAN.ModdingToolkit.<version>-dev.*.nupkg> local-feed
-dotnet build HostTools/HostTools.csproj -c Release -p:ToolkitVersion=<version>-dev.<stamp> -p:RestoreConfigFile=$PWD/NuGet.dev.Config
-```
+The toolkit version is `ToolkitVersion` in the csproj (now `0.4.10`, from nuget.org). `-p:ToolkitVersion=<version>` builds against another one. A dev version (`-dev.` in it) restores from `local-feed/` through `NuGet.dev.Config` by itself; link the feed first: `ln -s <folder with WobblyCWAN.ModdingToolkit.<version>.nupkg> local-feed`.
 
 `-p:RestoreAdditionalProjectSources` alone doesn't work here: the package source mapping in `NuGet.Config` sends every package to nuget.org (NU1102).
 
@@ -99,7 +99,7 @@ To build against a local install instead of the package: `-p:WobblyLifeDir="<gam
 
 ## Self-test
 
-`HostToolsSelfTest/` is an in-game test that is never released. On one PC it hosts a real online game from the Custom Game window (Host Tools' section sets the cap and friends only, then the game's own slot and character pickers), and checks: the Server window (its tabs, the announcement field), the cap from the config reaches the lobby (the Steam lobby, or the EOS session on the Crossplay exe), the live change, close joins and its release after leaving, the ban store and the audit log, an announcement banner, the time and weather locks through a forced `SetMorning` and weather rolls, the Server entry in the Tab menu, and the console commands.
+`HostToolsSelfTest/` is an in-game test that is never released. On one PC it hosts a real online game from the Custom Game window (Host Tools' section sets the cap and friends only, then the game's own slot and character pickers), and checks: the Server window (its tabs, the announcement field), the cap from the config reaches the lobby (the Steam lobby, or the EOS session on the Crossplay exe), the live change, close joins and its release after leaving, the ban store and the audit log, an announcement banner, the time and weather locks through a forced `SetMorning` and weather rolls, the Server entry in the Tab menu, the console commands, the policy's rules (a table), the command audit lines, money amounts.
 
 Hosting online needs Steam running on the test PC. It runs on the Windows laptop through the toolkit's laptop runner: copy `local.env.example` to `local.env`, fill it in, then
 
@@ -108,7 +108,7 @@ HostToolsSelfTest/run.sh eos      # Wobbly Life_EOS.exe (Crossplay)
 HostToolsSelfTest/run.sh steam    # Wobbly Life.exe
 ```
 
-It builds both projects, deploys the toolkit, the test kit, Host Tools and the test to the laptop's test copy, runs the game until the `RESULT` line, and puts the copy back. The test's own build needs `-p:WobblyLifeDir=<a game copy with Wobbly Life_EOS_Data>`; the toolkit and kit DLLs default to `local-feed/` (the 0.4.8 release DLL and a test kit built from the `v0.4.8` tag; `TK=` and `KIT=` override them). Host Tools itself builds against the nuget.org release; `TOOLKIT_DEV=<dev version>` uses a dev package from `local-feed/` instead.
+It builds both projects, deploys the toolkit, the test kit, Host Tools and the test to the laptop's test copy, runs the game until the `RESULT` line, and puts the copy back. The test's own build needs `-p:WobblyLifeDir=<a game copy with Wobbly Life_EOS_Data>`; the toolkit and kit DLLs default to `local-feed/` (the 0.4.10 release DLL and the test kit built from tag v0.4.10 (`ModdingToolkit-dc3aa7c-game.dll`, `ModdingToolkit.Testing-dc3aa7c.dll`); `TK=` and `KIT=` override them). `TOOLKIT_DEV=<version>` builds Host Tools against another toolkit version.
 
 **Desktop.** The same test runs on a Linux PC under Proton with the toolkit's `tools/selftest/run.sh`, from the ModdingToolkit repo, with Steam logged on. Build Host Tools and the test first (`HostToolsSelfTest.csproj` with the same `-p:ToolkitDll` and `-p:KitDll` as the two DLLs deployed here). Run it once for `"Wobbly Life_EOS.exe"` and once for `"Wobbly Life.exe"`:
 
@@ -130,6 +130,8 @@ The outer `flock` queues behind other game runs on the same PC; the runner gets 
 4. Phone box: the client enters the nearest one and asks for a vehicle twice (the box's own request). The first spawns; the second, within `Rules.PhoneBoxCooldown`, gets the wait banner, lets the player out and spawns nothing.
 5. `Rules.TravelStaffOnly`: the client's trip to Space gets the game's decline within 5 s and Host Tools' banner, and it stays on the island.
 6. `ban ... --say message`: message, disconnect, the rejoin refused at authentication, `unban`, and the client joins again; bans.json holds the ban in between.
+
+Cases 7 and 8 test Host Tools against Cheats Menu (its locks and travel rule, and a Cheats Menu spawn during the phone-box wait). They run only with Cheats Menu on both PCs (`Only = 7,8`; without it they log SKIP).
 
 It backs up and restores bans.json and audit.log and puts back every setting it changes. Build, then run from the ModdingToolkit repo with its `tools/selftest/twopc.sh` (the host copy needs Steam running; the laptop is the client):
 

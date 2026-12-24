@@ -236,7 +236,13 @@ namespace HostTools
             });
             travel.Help = "Space, the Arcade and back: others' requests are declined and they see: " + Settings.TravelRefusedText.Value;
             page.AddStepper("Phone box wait", () => Settings.PhoneBoxCooldown.Value, v => Settings.PhoneBoxCooldown.Value = (int)v,
-                10f, 0f, 600f, "0", " s").Help = "Seconds each player waits between phone-box vehicles (0: no wait).";
+                10f, 0f, 600f, "0", " s").Help = "Seconds each player waits between phone-box vehicles (0: no wait). It covers phone boxes only: props spawned with Cheats Menu don't wait.";
+            var cheats = page.AddToggle("Cheats allowed", () => Settings.CheatsAllowed.Value, v =>
+            {
+                Settings.CheatsAllowed.Value = v;
+                AuditLog.Write(Actor(page), v ? "cheats allowed" : "cheats not allowed", "", "");
+            });
+            cheats.Help = "Off: only you can turn cheats on or use cheat commands; staff and everyone else are refused. Cheats still need cheats on in the world.";
         }
 
         internal static string LogText(int count)
