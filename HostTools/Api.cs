@@ -36,6 +36,8 @@ namespace HostTools
             NotAGuest,
             /// <summary>The game lacks what this needs on this version, or something failed (logged).</summary>
             Failed,
+            /// <summary>This edition of the game can't do it yet (on Game Pass: kicking one split-screen guest; kick the whole PC).</summary>
+            Unavailable,
         }
 
         /// <summary>Who leaves on a kick.</summary>

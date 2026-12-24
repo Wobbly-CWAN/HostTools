@@ -286,6 +286,7 @@ namespace HostTools
                 case Api.Result.AlreadyBanned: return "Already banned.";
                 case Api.Result.NotBanned: return "Not banned.";
                 case Api.Result.NotAGuest: return "Only split-screen guests can leave alone; a PC's first player leaves with the whole PC.";
+                case Api.Result.Unavailable: return "Not on Game Pass yet: kick the whole PC.";
                 default: return "That didn't work (see the log).";
             }
         }

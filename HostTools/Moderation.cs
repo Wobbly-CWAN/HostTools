@@ -93,6 +93,7 @@ namespace HostTools
                 case ModDisconnectResult.NotAuthority: return Api.Result.NotHost;
                 case ModDisconnectResult.ThisMachine: return Api.Result.OwnMachine;
                 case ModDisconnectResult.NoPlayer: return Api.Result.NoPlayer;
+                case ModDisconnectResult.Unavailable: return Api.Result.Unavailable;
                 default: return Api.Result.Failed;
             }
         }
