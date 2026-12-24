@@ -257,9 +257,15 @@ namespace HostToolsSelfTest
                 Check($"the Steam lobby follows: {LiveCap + 1} members, playermaxcount {LiveCap}", max is int m && m == LiveCap + 1 && pmc == LiveCap.ToString(), $"MaxMembers {max}, '{pmc}'");
             }
             Check("the change is in the audit log", HostTools.Api.ReadAudit(5).Any(x => x.Action == "max players" && x.Reason.EndsWith("-> " + LiveCap)));
+            Check($"the game's split-screen number follows: {LiveCap}", hn.GetServerInformation().maxPlayers == LiveCap, $"{hn.GetServerInformation().maxPlayers}");
+            Cmd($"config {ModGuid} Server.MaxPlayers 14");
+            yield return Wait(4f);
+            Check("a raise above the start cap reaches GetMaxPlayerCount (14)", hn.GetMaxPlayerCount() == 14, $"{hn.GetMaxPlayerCount()}");
+            Check("a raise above the start cap reaches the game's split-screen number", hn.GetServerInformation().maxPlayers == 14, $"{hn.GetServerInformation().maxPlayers}");
             Cmd($"config {ModGuid} Server.MaxPlayers {TestCap}");
             yield return Wait(4f);
             Check($"and raises it back to {TestCap}", hn.GetMaxPlayerCount() == TestCap, $"{hn.GetMaxPlayerCount()}");
+            Check($"the game's split-screen number follows: {TestCap}", hn.GetServerInformation().maxPlayers == TestCap, $"{hn.GetServerInformation().maxPlayers}");
             Check("the lobby is joinable at 1 of " + TestCap, hn.IsJoinable(), $"bJoinable {Joinable(hn)}");
         }
 
@@ -482,9 +488,11 @@ namespace HostToolsSelfTest
             yield return Wait(1.5f);
             Check("Close joins closes the lobby", !hn.IsJoinable() && OurHandles(hn) == 1, $"bJoinable {Joinable(hn)}, our handles {OurHandles(hn)}");
             Check("closing is audited", HostTools.Api.ReadAudit(3).Any(x => x.Action == "close joins"));
+            Check("closed: the split-screen number is the player count", hn.GetServerInformation().maxPlayers == 1, $"{hn.GetServerInformation().maxPlayers}");
             KitProbe.Move(p, "Close joins", -1);
             yield return Wait(1.5f);
             Check("and opens it again", hn.IsJoinable() && OurHandles(hn) == 0, $"bJoinable {Joinable(hn)}, our handles {OurHandles(hn)}");
+            Check("open: the split-screen number is the cap again", hn.GetServerInformation().maxPlayers == TestCap, $"{hn.GetServerInformation().maxPlayers}");
 
             Check("the Players row opens its page", KitProbe.Press(p, "Players"));
             yield return Frames(3);
@@ -721,6 +729,8 @@ namespace HostToolsSelfTest
             GuardStrangers(hn);
             yield return Wait(5f);
             Check("vanilla: the cap is the game's 4", hn.GetMaxPlayerCount() == 4, $"{hn.GetMaxPlayerCount()}");
+            Check("the plain Host keeps the game's split-screen number", hn.GetServerInformation().maxPlayers == hn.GetMaxPlayerCount(),
+                $"{hn.GetServerInformation().maxPlayers} vs {hn.GetMaxPlayerCount()}");
             Check("vanilla: no Host Tools joins hold", OurHandles(hn) == 0, $"our handles {OurHandles(hn)}");
             var d = DayNightCycle.Instance;
             Check("vanilla: a time lock left on doesn't stop the clock", d && d.GetSpeed() > 0f, d ? $"speed {d.GetSpeed()}" : "no clock");
