@@ -34,7 +34,7 @@ namespace HostTools
             if (!Session.IsOnlineHost) return list;
             foreach (var p in Net.Players)
             {
-                var pc = p.GameController as PlayerController;
+                var pc = ModInterop.As<PlayerController>(p.GameController);
                 if (pc == null) continue;
                 var conn = pc.networkObject?.GetOwner();
                 list.Add(new PlayerEntry

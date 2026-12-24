@@ -7,9 +7,10 @@ using HawkNetworking;
 namespace HostTools
 {
     /// <summary>
-    /// Game members reached by reflection: private ones, and the Crossplay exe's EOS types that the Steam reference assemblies lack.
-    /// Resolved once at load; each missing one is logged once with the feature it turns off. Patch targets are looked up in their
-    /// own patch groups instead (<see cref="ModdingToolkit.ModPatches"/>).
+    /// What both editions share when reaching game members: the missing-member log, and the EOS session manager (only the Crossplay
+    /// exe and Game Pass have it) with the methods the lobby name uses. The members that differ between the editions are in
+    /// <c>GameAccess</c> (Mono/ and Il2Cpp/). Each missing one is logged once with the feature it turns off. Patch targets are
+    /// looked up in their own patch groups instead (<see cref="ModdingToolkit.ModPatches"/>).
     /// </summary>
     internal static class GameRefs
     {
@@ -19,38 +20,18 @@ namespace HostTools
         internal static Type EosSessionManager;
         internal static bool IsCrossplayExe => EosSessionManager != null;
 
-        internal static FieldInfo PreviousFilter;          // WobblyNetworkManager.previousFilter (the filter of the game being hosted)
-        internal static FieldInfo JoinableHandles;         // HawkNetworkManager.joinableLockHandles
-        internal static FieldInfo JoinableFlag;            // HawkNetworkManager.bJoinable
-        internal static MethodInfo SetJoinableForced;      // HawkNetworkManager.SetJoinableForced(bool)
-        internal static FieldInfo ServerInformation;       // HawkNetworkManager.serverInformation
-        internal static FieldInfo Connections;             // HawkNetworkManager.connections
         internal static MethodInfo EosGetModification;     // EOSSessionManager.GetSesssionModification() (sic)
         internal static MethodInfo EosUpdateSession;       // EOSSessionManager.UpdateSession(SessionModification)
-        internal static Type EosMaxPlayersOptions;         // Epic.OnlineServices.Sessions.SessionModificationSetMaxPlayersOptions
 
         private static readonly HashSet<string> Logged = new HashSet<string>();
 
         internal static void Init()
         {
             EosSessionManager = AccessTools.TypeByName("EOSSessionManager");
-            PreviousFilter = Need(AccessTools.Field(typeof(WobblyNetworkManager), "previousFilter"), "WobblyNetworkManager.previousFilter",
-                "telling the island's games from the arcade's (both count as custom)");
-            JoinableHandles = Need(AccessTools.Field(typeof(HawkNetworkManager), "joinableLockHandles"), "HawkNetworkManager.joinableLockHandles",
-                "releasing the close-joins hold after a session that ended offline");
-            JoinableFlag = Need(AccessTools.Field(typeof(HawkNetworkManager), "bJoinable"), "HawkNetworkManager.bJoinable", "the joinable read-out");
-            SetJoinableForced = Need(AccessTools.Method(typeof(HawkNetworkManager), "SetJoinableForced", new[] { typeof(bool) }),
-                "HawkNetworkManager.SetJoinableForced", "releasing the close-joins hold after a session that ended offline");
-            const string si = "the live cap and Close joins on split-screen join prompts";
-            ServerInformation = Need(AccessTools.Field(typeof(HawkNetworkManager), "serverInformation"), "HawkNetworkManager.serverInformation", si);
-            Connections = Need(AccessTools.Field(typeof(HawkNetworkManager), "connections"), "HawkNetworkManager.connections", si);
-
             if (EosSessionManager != null)
             {
                 const string eos = "changing the player cap of a running Crossplay session";
                 EosGetModification = Need(AccessTools.Method(EosSessionManager, "GetSesssionModification"), "EOSSessionManager.GetSesssionModification", eos);
-                EosMaxPlayersOptions = Need(AccessTools.TypeByName("Epic.OnlineServices.Sessions.SessionModificationSetMaxPlayersOptions"),
-                    "Epic.OnlineServices.Sessions.SessionModificationSetMaxPlayersOptions", eos);
                 var modType = AccessTools.TypeByName("Epic.OnlineServices.Sessions.SessionModification");
                 EosUpdateSession = modType == null ? null : AccessTools.Method(EosSessionManager, "UpdateSession", new[] { modType });
                 Need(EosUpdateSession, "EOSSessionManager.UpdateSession(SessionModification)", eos);
@@ -80,30 +61,6 @@ namespace HostTools
                 if (f != null) return f;
             }
             return null;
-        }
-
-        /// <summary>Every field named <paramref name="name"/> along the type chain (the Crossplay exe's manager shadows maxPlayers).</summary>
-        internal static List<FieldInfo> AllFields(Type t, string name)
-        {
-            var list = new List<FieldInfo>();
-            for (; t != null; t = t.BaseType)
-            {
-                var f = t.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
-                if (f != null) list.Add(f);
-            }
-            return list;
-        }
-
-        /// <summary>The filter of the game this PC hosts (Game for the island, Arcade). Game when it can't be read.</summary>
-        internal static WobblyNetworkFilter HostedFilter()
-        {
-            try
-            {
-                var wnm = WobblyNetworkManager.InstanceExists ? WobblyNetworkManager.Instance : null;
-                if (wnm != null && PreviousFilter?.GetValue(wnm) is WobblyNetworkFilter f) return f;
-            }
-            catch (Exception) { }
-            return WobblyNetworkFilter.Game;
         }
     }
 }

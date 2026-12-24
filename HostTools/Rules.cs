@@ -32,7 +32,7 @@ namespace HostTools
         internal static void Init(HostToolsPlugin plugin)
         {
             Patches = ModPatches.Group(plugin, "Bans", g =>
-                g.Harmony.Patch(g.Method("ConnectAuthentication", "ServerVerifyChallengeResponse"), prefix: new HarmonyMethod(typeof(Bans), nameof(AuthPrefix))));
+                g.Patch(g.Method("ConnectAuthentication", "ServerVerifyChallengeResponse"), prefix: new HarmonyMethod(typeof(Bans), nameof(AuthPrefix))));
             if (!Patches.Active) HostToolsPlugin.L.LogWarning("Bans aren't enforced on this game version: " + Patches.Error);
         }
 
@@ -62,7 +62,7 @@ namespace HostTools
     /// attribute <c>GAMECORE_XUID</c> without waiting for authentication. It clears it only when a player with a platform leaves,
     /// so a refused connection leaves its XUID there, and every later Game Pass join fails with ServerNoLongerAvailable.
     /// HostTools holds the message until the connection authenticates and drops it when the connection leaves first.
-    /// Crossplay exe only: the Steam exe has no such attribute, so the group isn't made there.
+    /// Crossplay exe and Game Pass only: the Steam exe has no such attribute, so the group isn't made there.
     /// </summary>
     internal static class GameCoreXuidGuard
     {
@@ -78,24 +78,22 @@ namespace HostTools
                 var receive = g.Method(t, "OnHandleMessage_SetGameCoreXUID");
                 var authenticated = g.Method(t, "OnAuthenticationSucceeded");
                 var left = g.Method(t, "OnPlayerDisconnected");
-                g.Harmony.Patch(receive, prefix: new HarmonyMethod(typeof(GameCoreXuidGuard), nameof(ReceivePrefix)));
-                g.Harmony.Patch(authenticated, postfix: new HarmonyMethod(typeof(GameCoreXuidGuard), nameof(AuthenticatedPostfix)));
-                g.Harmony.Patch(left, postfix: new HarmonyMethod(typeof(GameCoreXuidGuard), nameof(DisconnectedPostfix)));
+                g.Patch(receive, prefix: new HarmonyMethod(typeof(GameCoreXuidGuard), nameof(ReceivePrefix)));
+                g.Patch(authenticated, postfix: new HarmonyMethod(typeof(GameCoreXuidGuard), nameof(AuthenticatedPostfix)));
+                g.Patch(left, postfix: new HarmonyMethod(typeof(GameCoreXuidGuard), nameof(DisconnectedPostfix)));
             });
             if (!Patches.Active) HostToolsPlugin.L.LogWarning("A refused Game Pass join can block later Game Pass joins on this game version: " + Patches.Error);
         }
 
         internal static void Reset() => Held.Clear();
 
-        private static bool ReceivePrefix(HawkConnection sender, ArraySegment<byte> data)
+        private static bool ReceivePrefix(HawkConnection sender, GameSegment data)
         {
             try
             {
                 if (!CustomSession.Active || sender == null || sender.Me || sender.Authenticated) return true;
                 // A copy: the segment points into a receive buffer that's used again.
-                var bytes = new byte[data.Count];
-                Buffer.BlockCopy(data.Array, data.Offset, bytes, 0, data.Count);
-                Held[sender] = bytes;
+                Held[sender] = GameAccess.CopyBytes(data);
                 HostToolsPlugin.L.LogInfo($"GameCore XUID guard: held a GameCore XUID until {sender.Id} authenticates");
                 return false;
             }
@@ -108,7 +106,7 @@ namespace HostTools
             {
                 if (connection == null || !Held.TryGetValue(connection, out var bytes)) return;
                 Held.Remove(connection);
-                __instance.SetGameCoreXUID(new ArraySegment<byte>(bytes));
+                __instance.SetGameCoreXUID(GameAccess.ToSegment(bytes));
                 HostToolsPlugin.L.LogInfo($"GameCore XUID guard: applied the held GameCore XUID of {connection.Id}");
             }
             catch (Exception e) { ModSafe.Report(HostToolsPlugin.Instance, "GameCore XUID guard", e); }
@@ -183,7 +181,7 @@ namespace HostTools
             var table = LocalizationSettings.StringDatabase.GetTable(DeclineTable);   // sync (WaitForCompletion), main thread
             var shared = table != null ? table.SharedData : null;
             var entry = shared != null ? shared.GetEntry(DeclineKey) : null;
-            if (entry == null || shared.TableCollectionNameGuid == Guid.Empty) return null;
+            if (entry == null || shared.TableCollectionNameGuid.ToGuid() == Guid.Empty) return null;
             var ls = new LocalizedString(shared.TableCollectionNameGuid, entry.Id);   // implicit Guid->TableReference, long->TableEntryReference
             string text = ls.GetLocalizedString();
             if (string.IsNullOrWhiteSpace(text) || text.IndexOf('{') >= 0) return null;
@@ -203,10 +201,10 @@ namespace HostTools
             LocalizedString arcade = null;
             try { arcade = ResolveArcade(); }
             catch (Exception) { }
-            var guid = ls.TableReference.TableCollectionNameGuid;
+            var guid = ls.TableReference.TableCollectionNameGuid.ToGuid();
             long keyId = ls.TableEntryReference.KeyId;
             string text = ls.GetLocalizedString();
-            if (arcade != null && guid == arcade.TableReference.TableCollectionNameGuid && keyId == arcade.TableEntryReference.KeyId)
+            if (arcade != null && guid == arcade.TableReference.TableCollectionNameGuid.ToGuid() && keyId == arcade.TableEntryReference.KeyId)
                 return "arcade " + guid.ToString("N") + " " + keyId + " " + text;
             return "fallback " + text;
         }
