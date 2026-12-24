@@ -8,6 +8,8 @@
 // joining by IP) and reads what its screen shows. Cases, in order (CasesCs):
 //   1 cap and joins   2 roster   3 kick one guest, kick a PC with a message   4 phone box   5 travel rule   6 ban
 //   7 and 8, only with Cheats Menu on both PCs: locks and the travel rule against it, its spawn during the phone-box wait
+//   9 big lobby (7 players)   10 a 4-player job   11 phone box with guests   12 kicks and rejoins in a big lobby
+//   (9-12 run between 5 and 6)
 // then the kit's leave. Kick and ban leave and rejoin inside one client step: the kit fails a client that drops its
 // connection between steps.
 //
@@ -45,7 +47,7 @@ namespace HostToolsNetTest
 
         protected override bool AutoPatch => false;
         protected override float SectionLimit => 600f;
-        protected override float WorldLimit => 3600f;
+        protected override float WorldLimit => 5400f;
 
         private readonly ConfigEntry<string> _only;
 
@@ -65,7 +67,7 @@ namespace HostToolsNetTest
 
         public NetTest()
         {
-            _only = BindConfig("NetTest", "Only", "", "Run only these cases (comma-separated numbers 1-8; empty: all). Later cases expect the earlier ones' state, so pick from the start.");
+            _only = BindConfig("NetTest", "Only", "", "Run only these cases (comma-separated numbers 1-12; empty: all). Later cases expect the earlier ones' state, so pick from the start.");
         }
 
         protected override IEnumerator WorldChecks() { yield break; }   // network mode only
@@ -183,7 +185,25 @@ namespace HostToolsNetTest
         {
             if (msg == null) return;
             lock (Console) Console.Add(msg);
+            if (type != LogType.Exception) return;
+            lock (Exceptions)
+            {
+                ExceptionCount++;
+                Exceptions.Add(msg.Replace('\n', ' ') + " @ " + (trace ?? "").Split('\n')[0].Trim()
+                               + (trace != null && trace.Contains("HostTools") ? " (HostTools in the stack)" : ""));
+                if (Exceptions.Count > 20) Exceptions.RemoveAt(0);
+            }
         }
+
+        private static int ExceptionCount;
+        private static readonly List<string> Exceptions = new List<string>();   // the last 20
+
+        private static List<string> ExceptionTextsSince(int count)
+        {
+            lock (Exceptions) return Exceptions.Skip(Math.Max(0, Exceptions.Count - (ExceptionCount - count))).ToList();
+        }
+
+        private static string ExceptionsSince(int count) => string.Join(" | ", ExceptionTextsSince(count));
 
         private static IEnumerator WatchBanners()
         {

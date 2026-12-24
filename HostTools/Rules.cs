@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using HarmonyLib;
 using HawkNetworking;
 using ModdingToolkit;
 using UnityEngine;
+using UnityEngine.Localization;
+using UnityEngine.Localization.Settings;
 
 namespace HostTools
 {
@@ -127,12 +130,17 @@ namespace HostTools
     /// player can ask, after the game's own Yes/No; the host's <c>WobblySceneTransition.ServerRequestTransition</c> then asks
     /// everyone. A refused request gets the same Declined reply as the game's busy branch (<c>WobblySceneTransition.cs:402-414</c>),
     /// which replaces the requester's waiting prompt (game run 2), plus a banner on their machine with
-    /// <see cref="Settings.TravelRefusedText"/>, since the game's own text there can only say "had an error".
+    /// <see cref="Settings.TravelRefusedText"/>. The reply carries the game's own "Only the server can access this" (Arcade table,
+    /// <c>Arcade_ModMachine_NonServer_Interact</c>), since a vanilla client can only show game strings, and a game string can't carry
+    /// the reason. The banner gives the reason.
     /// </summary>
     internal static class TravelRule
     {
         internal static PatchGroup Patches;
-        private static System.Reflection.FieldInfo _reasonCache, _replyRpc;
+        private static System.Reflection.FieldInfo _replyRpc;
+        private const string DeclineTable = "Arcade", DeclineKey = "Arcade_ModMachine_NonServer_Interact";
+        private static LocalizedString _declineText;    // resolved once, on the first refusal
+        private static bool _declineTried;
         private static readonly Dictionary<HawkConnection, float> LastBanner = new Dictionary<HawkConnection, float>();
 
         internal static void Init(HostToolsPlugin plugin)
@@ -140,7 +148,6 @@ namespace HostTools
             Patches = ModPatches.Group(plugin, "Travel rule", g =>
             {
                 var t = typeof(WobblySceneTransition);
-                _reasonCache = g.Field(t, "ReasonCache");
                 _replyRpc = g.Field(t, "RPC_CLIENT_REQUEST_TRANSITION");
                 g.Harmony.Patch(g.Method(t, "ServerRequestTransition"), prefix: new HarmonyMethod(typeof(TravelRule), nameof(Prefix)));
             });
@@ -148,6 +155,61 @@ namespace HostTools
         }
 
         internal static void Reset() => LastBanner.Clear();
+
+        /// <summary>The game's "Only the server can access this" (Arcade table), else its "An error occurred"; null if neither is there.</summary>
+        internal static LocalizedString DeclineText()
+        {
+            if (_declineTried) return _declineText;
+            string why = "not found";
+            LocalizedString ls = null;
+            try { ls = ResolveArcade(); }
+            catch (Exception e) { why = e.GetType().Name + ": " + e.Message; }
+            if (ls == null)
+            {
+                var pcm = UnitySingleton<PersistentContentManager>.Instance;   // Unity null check, not ?.
+                var err = pcm ? pcm.GetErrorData() : null;
+                if (err == null) return null;            // too early: try again on the next refusal, nothing cached, nothing logged
+                ls = err.sceneRequirement_MyPrompt_Error;
+                HostToolsPlugin.L.LogWarning("Travel rule: the game's 'Only the server can access this' isn't there (" + why + "); declined trips say 'An error occurred'");
+            }
+            _declineText = ls;
+            _declineTried = true;
+            return ls;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static LocalizedString ResolveArcade()
+        {
+            var table = LocalizationSettings.StringDatabase.GetTable(DeclineTable);   // sync (WaitForCompletion), main thread
+            var shared = table != null ? table.SharedData : null;
+            var entry = shared != null ? shared.GetEntry(DeclineKey) : null;
+            if (entry == null || shared.TableCollectionNameGuid == Guid.Empty) return null;
+            var ls = new LocalizedString(shared.TableCollectionNameGuid, entry.Id);   // implicit Guid->TableReference, long->TableEntryReference
+            string text = ls.GetLocalizedString();
+            if (string.IsNullOrWhiteSpace(text) || text.IndexOf('{') >= 0) return null;
+            return ls;
+        }
+
+        /// <summary>For the self-test: "arcade &lt;guid N&gt; &lt;key id&gt; &lt;text&gt;" or "fallback &lt;text&gt;" or "none".</summary>
+        internal static string DescribeDeclineText()
+        {
+            var ls = DeclineText();
+            return ls == null ? "none" : Describe(ls);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static string Describe(LocalizedString ls)
+        {
+            LocalizedString arcade = null;
+            try { arcade = ResolveArcade(); }
+            catch (Exception) { }
+            var guid = ls.TableReference.TableCollectionNameGuid;
+            long keyId = ls.TableEntryReference.KeyId;
+            string text = ls.GetLocalizedString();
+            if (arcade != null && guid == arcade.TableReference.TableCollectionNameGuid && keyId == arcade.TableEntryReference.KeyId)
+                return "arcade " + guid.ToString("N") + " " + keyId + " " + text;
+            return "fallback " + text;
+        }
 
         private static bool Prefix(WobblySceneTransition __instance, HawkNetReader reader, HawkRPCInfo info)
         {
@@ -159,17 +221,15 @@ namespace HostTools
                 refusing = true;
                 var pc = UnitySingleton<GameInstance>.Instance.GetPlayerControllerByNetworkID(reader.ReadUInt32());
                 if (pc == null || pc.networkObject == null || pc.networkObject.GetOwner() != info.sender) return false;   // the game ignores these too
-                var reason = (WobblySceneTransitionReason)_reasonCache.GetValue(null);
-                reason.reasonType = WobblySceneTransitionReasonType.Error;
-                reason.result = WobblySceneTransitionResultType.Declined;
-                var err = UnitySingleton<PersistentContentManager>.Instance.GetErrorData();
-                if (err != null)
-                {
-                    reason.reason_MyPrompt.localizedString = err.sceneRequirement_MyPrompt_Error;
-                    reason.reason_TheirPrompt.localizedString = err.sceneRequirement_TheirPrompt_Error;
-                }
+                // A local made through Activator, never a field or a `new`: 0.9.6.5 has no such type, and this class must still load there.
+                var declined = (WobblySceneTransitionReason)Activator.CreateInstance(typeof(WobblySceneTransitionReason));
+                declined.reasonType = WobblySceneTransitionReasonType.Error;
+                declined.result = WobblySceneTransitionResultType.Declined;
+                var text = DeclineText();
+                declined.reason_MyPrompt.localizedString = text;
+                declined.reason_TheirPrompt.localizedString = text;
                 byte rpc = (byte)_replyRpc.GetValue(__instance);
-                __instance.networkObject.SendRPC(rpc, info.sender, pc.networkObject.GetNetworkID(), reason.SerializeNonAlloc());
+                __instance.networkObject.SendRPC(rpc, info.sender, pc.networkObject.GetNetworkID(), declined.SerializeNonAlloc());
                 if (!LastBanner.TryGetValue(info.sender, out var t) || Time.realtimeSinceStartup - t > 10f)
                 {
                     LastBanner[info.sender] = Time.realtimeSinceStartup;

@@ -37,6 +37,7 @@ namespace HostTools
             BanStore.Init();
 
             Cap.Init(this);
+            GuestJoins.Init(this);
             LobbyName.Init(this);
             Bans.Init(this);
             GameCoreXuidGuard.Init(this);
@@ -96,6 +97,7 @@ namespace HostTools
             GameCoreXuidGuard.Reset();
             PhoneBoxRule.Reset();
             TravelRule.Reset();
+            GuestJoins.Reset();
         }
 
         /// <summary>Runs <paramref name="action"/> after <paramref name="seconds"/> of real time, on the main thread, guarded.</summary>

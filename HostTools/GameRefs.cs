@@ -23,6 +23,8 @@ namespace HostTools
         internal static FieldInfo JoinableHandles;         // HawkNetworkManager.joinableLockHandles
         internal static FieldInfo JoinableFlag;            // HawkNetworkManager.bJoinable
         internal static MethodInfo SetJoinableForced;      // HawkNetworkManager.SetJoinableForced(bool)
+        internal static FieldInfo ServerInformation;       // HawkNetworkManager.serverInformation
+        internal static FieldInfo Connections;             // HawkNetworkManager.connections
         internal static MethodInfo EosGetModification;     // EOSSessionManager.GetSesssionModification() (sic)
         internal static MethodInfo EosUpdateSession;       // EOSSessionManager.UpdateSession(SessionModification)
         internal static Type EosMaxPlayersOptions;         // Epic.OnlineServices.Sessions.SessionModificationSetMaxPlayersOptions
@@ -39,6 +41,9 @@ namespace HostTools
             JoinableFlag = Need(AccessTools.Field(typeof(HawkNetworkManager), "bJoinable"), "HawkNetworkManager.bJoinable", "the joinable read-out");
             SetJoinableForced = Need(AccessTools.Method(typeof(HawkNetworkManager), "SetJoinableForced", new[] { typeof(bool) }),
                 "HawkNetworkManager.SetJoinableForced", "releasing the close-joins hold after a session that ended offline");
+            const string si = "the live cap and Close joins on split-screen join prompts";
+            ServerInformation = Need(AccessTools.Field(typeof(HawkNetworkManager), "serverInformation"), "HawkNetworkManager.serverInformation", si);
+            Connections = Need(AccessTools.Field(typeof(HawkNetworkManager), "connections"), "HawkNetworkManager.connections", si);
 
             if (EosSessionManager != null)
             {

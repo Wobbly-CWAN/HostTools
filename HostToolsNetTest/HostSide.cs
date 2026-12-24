@@ -50,5 +50,15 @@ namespace HostToolsNetTest
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static void ReloadBans() =>
             typeof(HostTools.Api).Assembly.GetType("HostTools.BanStore")?.GetMethod("Load", BindingFlags.NonPublic | BindingFlags.Static)?.Invoke(null, null);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void OpenJoins() =>   // the same reflection EosTest's SetJoinsClosed uses
+            typeof(HostTools.Api).Assembly.GetType("HostTools.Joins")?.GetMethod("SetClosed", BindingFlags.NonPublic | BindingFlags.Static)
+                ?.Invoke(null, new object[] { false, "nettest cleanup" });
+
+        /// <summary>How often Host Tools' own catch block for <paramref name="what"/> has swallowed an exception.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static int CaughtFailures(string what) =>
+            ModdingToolkit.ModSafe.FailureCount(BepInEx.Bootstrap.Chainloader.PluginInfos[NetTest.ModGuid].Instance, what);
     }
 }

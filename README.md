@@ -26,10 +26,10 @@ Press **F8** for the Server window (`Keys.ServerWindow` in the config), or press
 | Row | What it does |
 |---|---|
 | Player count | How many are in, the cap, and whether new players can join |
-| Max players | 2 to 16, split-screen players included. Changes the running lobby. Lowering it below the player count closes joins and drops nobody |
+| Max players | 2 to 16, split-screen players included. Changes the running lobby, for new PCs and split-screen guests alike. Lowering it below the player count closes joins and drops nobody |
 | Lobby name | The name in the server browser; changes the running lobby |
 | Friends only | The game's own option, applied to the running lobby |
-| Close joins | Nobody new can join; everyone here stays. Opens again when the game ends |
+| Close joins | Nobody new can join, split-screen guests on PCs already here included; everyone here stays. Opens again when the game ends |
 | Players | Grouped by PC (platform and ID, the host's PC marked, player count). One page per player: a reason (for the log), a message to them (a banner on their screen before they leave), kick, ban. A split-screen guest gets "Kick (only name)" and "Kick whole PC (names)"; a PC's first player gets "Kick whole PC (names)" |
 | Bans | Newest first; pick one to unban |
 | Announce | The message, send it now, or repeat it every few minutes |
@@ -43,7 +43,7 @@ Kick is the host's choice of scope. For a split-screen guest on another PC, **ki
 
 ## Rules
 
-- **Trips for staff only** (off by default): requests from other players to go to Space or the Arcade, or back, are declined. The game's own prompt can only say "had an error", so their PC also gets a banner with `Rules.TravelRefusedText`.
+- **Trips for staff only** (off by default): requests from other players to go to Space or the Arcade, or back, are declined. The game's own prompt says "Only the server can access this", and their PC also gets a banner with `Rules.TravelRefusedText`.
 - **Phone box:** a phone box won't spawn a vehicle for another PC's player (only a modded client could ask for that), and each player waits `Rules.PhoneBoxCooldown` seconds (30 by default) between vehicles. The host's own players don't wait. It covers phone boxes only: a player with Cheats Menu can spawn props without waiting, where the host allows spawning.
 - **Time and weather locks:** hold the hour or the weather, also when everyone sleeps.
 - **Cheats allowed** (on by default): off, and only the host's first player can turn cheats on or use cheat commands.
@@ -99,7 +99,7 @@ To build against a local install instead of the package: `-p:WobblyLifeDir="<gam
 
 ## Self-test
 
-`HostToolsSelfTest/` is an in-game test that is never released. On one PC it hosts a real online game from the Custom Game window (Host Tools' section sets the cap and friends only, then the game's own slot and character pickers), and checks: the Server window (its tabs, the announcement field), the cap from the config reaches the lobby (the Steam lobby, or the EOS session on the Crossplay exe), the live change, close joins and its release after leaving, the ban store and the audit log, an announcement banner, the time and weather locks through a forced `SetMorning` and weather rolls, the Server entry in the Tab menu, the console commands, the policy's rules (a table), the command audit lines, money amounts.
+`HostToolsSelfTest/` is an in-game test that is never released. On one PC it hosts a real online game from the Custom Game window (Host Tools' section sets the cap and friends only, then the game's own slot and character pickers), and checks: the Server window (its tabs, the announcement field), the cap from the config reaches the lobby (the Steam lobby, or the EOS session on the Crossplay exe), the live change, close joins, the game's split-screen number follows and its release after leaving, the ban store and the audit log, an announcement banner, the time and weather locks through a forced `SetMorning` and weather rolls, the Server entry in the Tab menu, the console commands, the policy's rules (a table), the command audit lines, money amounts.
 
 Hosting online needs Steam running on the test PC. It runs on the Windows laptop through the toolkit's laptop runner: copy `local.env.example` to `local.env`, fill it in, then
 
@@ -131,6 +131,15 @@ The outer `flock` queues behind other game runs on the same PC; the runner gets 
 5. `Rules.TravelStaffOnly`: the client's trip to Space gets the game's decline within 5 s and Host Tools' banner, and it stays on the island.
 6. `ban ... --say message`: message, disconnect, the rejoin refused at authentication, `unban`, and the client joins again; bans.json holds the ban in between.
 
+Cases 9 to 12 are a big lobby of 7 players (the host's 3, the client's 4):
+
+9. The cap filled by split-screen and reopened; `players` and the Server window's Players tab list every guest.
+10. A 4-player job (the Burger job) started with 7 in: 4 get it, a kick of a guest on it leaves 3 on the job.
+11. Phone box: a client split-screen guest has its own wait, the host's own guest has none, and a request for another PC's player is refused.
+12. The Server window kicks one guest, who rejoins at once, as does a guest after its own drop-out; split-screen guests are refused while joins are closed or the cap is lowered, and let in after a raise; `kick` on a PC's first player takes the whole PC; the audit log has no stray lines.
+
+They run between 5 and 6 (6 stays the last of the Steam cases).
+
 Cases 7 and 8 test Host Tools against Cheats Menu (its locks and travel rule, and a Cheats Menu spawn during the phone-box wait). They run only with Cheats Menu on both PCs (`Only = 7,8`; without it they log SKIP).
 
 It backs up and restores bans.json and audit.log and puts back every setting it changes. Build, then run from the ModdingToolkit repo with its `tools/selftest/twopc.sh` (the host copy needs Steam running; the laptop is the client):
@@ -149,7 +158,7 @@ HOST_GUEST_CFG='cwan.hosttools|[Dev]\nTreatEveryHostAsCustom = true' TIMEOUT=420
 
 ### Cross-platform test
 
-`HostToolsEosTest/` is the host side of a test with a client on another platform (the Game Pass build), over the Crossplay exe's EOS transport. It hosts friends-only as a custom game, writes the session's invite code to `<game folder>/hosttools-invite.txt`, and waits up to 20 minutes for a remote player. The client is driven by its own plugin outside this repo: it joins with the code and rejoins by itself after each disconnect until `<game folder>/hosttools-done.txt` reaches it. The checks: the roster (an Epic ID that isn't the host's), a banner to the client's PC only, `kick --pc` with a message and the rejoin, `ban` with a message, the next join refused at authentication, `unban` and the rejoin. Any second remote connection is disconnected at once, and joins stay closed while no rejoin is expected. It backs up and restores the same files and settings as the other tests.
+`HostToolsEosTest/` is the host side of a test with a client on another platform (the Game Pass build), over the Crossplay exe's EOS transport. It hosts friends-only as a custom game, writes the session's invite code to `<game folder>/hosttools-invite.txt`, and waits up to 20 minutes for a remote player. The client is driven by its own plugin outside this repo: it joins with the code and rejoins by itself after each disconnect until `<game folder>/hosttools-done.txt` reaches it. The checks: the roster (an Epic ID that isn't the host's), a banner to the client's PC only, `kick --pc` with a message and the rejoin, `ban` with a message, the next join refused at authentication, `unban` and the rejoin. It also checks the audit log for one line per kick and ban, none credited to another mod, and no extra command lines. Any second remote connection is disconnected at once, and joins stay closed while no rejoin is expected. It backs up and restores the same files and settings as the other tests.
 
 ```
 dotnet build HostToolsEosTest/HostToolsEosTest.csproj -c Release -p:WobblyLifeDir=<a game 1.2 copy with Wobbly Life_EOS_Data>
