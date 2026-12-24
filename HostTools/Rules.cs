@@ -145,9 +145,15 @@ namespace HostTools
 
         internal static void Init(HostToolsPlugin plugin)
         {
-            if (!ModRpc.Guard<WobblySceneTransition>("ServerRequestTransition", Allow))
-                HostToolsPlugin.L.LogWarning("The travel rule is off on this game version.");
+            bool on = false;
+            // 0.9.6.5 has no WobblySceneTransition: compiling Register throws there, at this call.
+            try { on = Register(); }
+            catch (Exception) { }
+            if (!on) HostToolsPlugin.L.LogWarning("The travel rule is off on this game version.");
         }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool Register() => ModRpc.Guard<WobblySceneTransition>("ServerRequestTransition", Allow);
 
         internal static void Reset() => LastBanner.Clear();
 
