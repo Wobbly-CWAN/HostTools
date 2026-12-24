@@ -248,79 +248,87 @@ namespace HostToolsNetTest
 
             int ex0 = ExceptionCount;
             JobMission job = null;
-            disp.StartJob(Pc(hostP1), j => job = j);
-            var started = new Outcome();
-            yield return Until(() => job != null && job.IsJobStarted(), 20f, started);
-            Check($"the job starts with 7 in the lobby ({disp.GetType().Name})", started.Ok, $"{started.Seconds:F1} s; job {(job ? job.name : "none")}");
-            if (!started.Ok)
+            bool ended = false;
+            try
             {
-                if (locked) Cmd("lock time off");
-                yield break;
-            }
-            yield return Wait(3f);
-            var on = job.GetControllersOnJob().ToList();
-            Check("the game puts 4 on it, its limit (JobMission.StartJob trims the list)", job.GetMaxPlayers() == 4 && on.Count == Math.Min(4, gathered),
-                $"max {job.GetMaxPlayers()}, on it {on.Count}, gathered {gathered}");
-            var onIds = new HashSet<uint>(on.Select(NetId));
-            var left = Net.Players.Where(p => !onIds.Contains(p.NetworkId)).ToList();
-            Check("the players left out aren't on a job", left.All(p => Employment(p) != null && !Employment(p).IsAlreadyOnAJob()),
-                string.Join(", ", left.Select(p => $"{p.Name} {Employment(p)?.IsAlreadyOnAJob()}")));
-            Check("each player on it has it as their active job", on.All(pc => pc && pc.GetPlayerControllerEmployment().GetActiveJob() == job),
-                string.Join(", ", on.Select(pc => pc ? pc.GetPlayerName() : "?")));
-            Observe("10.4: on the job: " + string.Join(", ", Net.Players.Where(p => onIds.Contains(p.NetworkId)).Select(p => $"{p.Name} ({(p.IsLocal ? "host" : "client")} PC)"))
-                    + "; not on it: " + string.Join(", ", left.Select(p => $"{p.Name} ({(p.IsLocal ? "host" : "client")} PC)")));
-            Check("no exception while the job started", ExceptionCount == ex0, ExceptionsSince(ex0));
-            yield return Answers("players", $"7 of {Cap} players");
-            var state = new StepCall { Timeout = 30f, ClientLimit = 20f };
-            yield return Step("job-state", state);
-            var mine = Net.Players.Where(p => !p.IsLocal).Select(p => $"{p.NetworkId}:{(onIds.Contains(p.NetworkId) ? 1 : 0)}").OrderBy(x => x).ToList();
-            var theirs = (state.Data ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Split(':'))
-                .Where(x => x.Length == 3).Select(x => $"{x[0]}:{x[2]}").OrderBy(x => x).ToList();
-            Check("the client sees the same of its players on the job as the host", mine.SequenceEqual(theirs), $"host {string.Join(", ", mine)}; client {state.Data}");
-            yield return Shot("host-job-7");
+                disp.StartJob(Pc(hostP1), j => job = j);
+                var started = new Outcome();
+                yield return Until(() => job != null && job.IsJobStarted(), 20f, started);
+                Check($"the job starts with 7 in the lobby ({disp.GetType().Name})", started.Ok, $"{started.Seconds:F1} s; job {(job ? job.name : "none")}");
+                if (!started.Ok) yield break;
+                yield return Wait(3f);
+                var on = job.GetControllersOnJob().ToList();
+                Check("the game puts 4 on it, its limit (JobMission.StartJob trims the list)", job.GetMaxPlayers() == 4 && on.Count == Math.Min(4, gathered),
+                    $"max {job.GetMaxPlayers()}, on it {on.Count}, gathered {gathered}");
+                var onIds = new HashSet<uint>(on.Select(NetId));
+                var left = Net.Players.Where(p => !onIds.Contains(p.NetworkId)).ToList();
+                Check("the players left out aren't on a job", left.All(p => Employment(p) != null && !Employment(p).IsAlreadyOnAJob()),
+                    string.Join(", ", left.Select(p => $"{p.Name} {Employment(p)?.IsAlreadyOnAJob()}")));
+                Check("each player on it has it as their active job", on.All(pc => pc && pc.GetPlayerControllerEmployment().GetActiveJob() == job),
+                    string.Join(", ", on.Select(pc => pc ? pc.GetPlayerName() : "?")));
+                Observe("10.4: on the job: " + string.Join(", ", Net.Players.Where(p => onIds.Contains(p.NetworkId)).Select(p => $"{p.Name} ({(p.IsLocal ? "host" : "client")} PC)"))
+                        + "; not on it: " + string.Join(", ", left.Select(p => $"{p.Name} ({(p.IsLocal ? "host" : "client")} PC)")));
+                Check("no exception while the job started", ExceptionCount == ex0, ExceptionsSince(ex0));
+                yield return Answers("players", $"7 of {Cap} players");
+                var state = new StepCall { Timeout = 30f, ClientLimit = 20f };
+                yield return Step("job-state", state);
+                var mine = Net.Players.Where(p => !p.IsLocal).Select(p => $"{p.NetworkId}:{(onIds.Contains(p.NetworkId) ? 1 : 0)}").OrderBy(x => x).ToList();
+                var theirs = (state.Data ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Split(':'))
+                    .Where(x => x.Length == 3).Select(x => $"{x[0]}:{x[2]}").OrderBy(x => x).ToList();
+                Check("the client sees the same of its players on the job as the host", mine.SequenceEqual(theirs), $"host {string.Join(", ", mine)}; client {state.Data}");
+                yield return Shot("host-job-7");
 
-            // 10.5: kick a client guest who is on the job.
-            var g = Net.Players.FirstOrDefault(p => !p.IsLocal && p.LocalPlayerId > 0 && onIds.Contains(p.NetworkId));
-            if (g == null) Skip("10.5 kick a guest on the job", "no client guest got the job: " + string.Join(", ", on.Select(pc => pc ? pc.GetPlayerName() : "?")));
-            else
-            {
-                var rows = new List<Row>();
-                yield return ReadPlayers(rows);
-                var row = rows.FirstOrDefault(r => !r.HostPc && r.Guest == g.LocalPlayerId + 1 && r.Name == g.Name);
-                if (row == null) Check($"console 'players' lists the guest {g.Name}", false, Lines(rows));
+                // 10.5: kick a client guest who is on the job.
+                var g = Net.Players.FirstOrDefault(p => !p.IsLocal && p.LocalPlayerId > 0 && onIds.Contains(p.NetworkId));
+                if (g == null) Skip("10.5 kick a guest on the job", "no client guest got the job: " + string.Join(", ", on.Select(pc => pc ? pc.GetPlayerName() : "?")));
                 else
                 {
-                    uint gid = g.NetworkId;
-                    int ex1 = ExceptionCount;
-                    Cmd($"kick {row.Number} \"nettest job kick\"");
-                    var gone = new Outcome();
-                    yield return Until(() => Net.PlayerById(gid) == null, 15f, gone);
-                    yield return Wait(3f);
-                    Check("the kicked guest leaves; the job carries on with 3",
-                        gone.Ok && job && job.IsJobStarted() && !job.HasJobFinished() && job.GetControllersOnJob().Count == 3,
-                        $"gone {gone.Ok}; started {(job ? job.IsJobStarted() : false)}, finished {(job ? job.HasJobFinished() : false)}, on it {(job ? job.GetControllersOnJob().Count : -1)}");
-                    var texts = ExceptionTextsSince(ex1);
-                    Check("no exception with a Host Tools frame", !texts.Any(x => x.Contains("HostTools")), string.Join(" | ", texts.Where(x => x.Contains("HostTools"))));
-                    var rest = texts.Where(x => !x.Contains("HostTools")).ToList();
-                    if (rest.Count > 0) Observe("10.5: other new exceptions: " + string.Join(" | ", rest));
-                    yield return Ensure(4);
+                    var rows = new List<Row>();
+                    yield return ReadPlayers(rows);
+                    var row = rows.FirstOrDefault(r => !r.HostPc && r.Guest == g.LocalPlayerId + 1 && r.Name == g.Name);
+                    if (row == null) Check($"console 'players' lists the guest {g.Name}", false, Lines(rows));
+                    else
+                    {
+                        uint gid = g.NetworkId;
+                        int ex1 = ExceptionCount;
+                        Cmd($"kick {row.Number} \"nettest job kick\"");
+                        var gone = new Outcome();
+                        yield return Until(() => Net.PlayerById(gid) == null, 15f, gone);
+                        yield return Wait(3f);
+                        Check("the kicked guest leaves; the job carries on with 3",
+                            gone.Ok && job && job.IsJobStarted() && !job.HasJobFinished() && job.GetControllersOnJob().Count == 3,
+                            $"gone {gone.Ok}; started {(job ? job.IsJobStarted() : false)}, finished {(job ? job.HasJobFinished() : false)}, on it {(job ? job.GetControllersOnJob().Count : -1)}");
+                        var texts = ExceptionTextsSince(ex1);
+                        Check("no exception with a Host Tools frame", !texts.Any(x => x.Contains("HostTools")), string.Join(" | ", texts.Where(x => x.Contains("HostTools"))));
+                        var rest = texts.Where(x => !x.Contains("HostTools")).ToList();
+                        if (rest.Count > 0) Observe("10.5: other new exceptions: " + string.Join(" | ", rest));
+                        yield return Ensure(4);
+                    }
                 }
-            }
 
-            // 10.6: end.
-            if (job) job.ServerJobFailed("nettest: done");
-            var free = new Outcome();
-            yield return Until(() => Net.Players.All(p => Employment(p) != null && !Employment(p).IsAlreadyOnAJob()), 20f, free);
-            Check("the job ends and everyone is free", free.Ok,
-                string.Join(", ", Net.Players.Where(p => Employment(p) == null || Employment(p).IsAlreadyOnAJob()).Select(p => p.Name)));
-            yield return Wait(2f);
-            foreach (var lp in Net.LocalPlayers.ToList())
-            {
-                var pc = Pc(lp);
-                if (BasicPrompt(pc) && BasicPrompt(pc).IsShowing()) yield return ClickPrompt(pc, 0);
+                // 10.6: end.
+                if (job) { ended = true; job.ServerJobFailed("nettest: done"); }
+                var free = new Outcome();
+                yield return Until(() => Net.Players.All(p => Employment(p) != null && !Employment(p).IsAlreadyOnAJob()), 20f, free);
+                Check("the job ends and everyone is free", free.Ok,
+                    string.Join(", ", Net.Players.Where(p => Employment(p) == null || Employment(p).IsAlreadyOnAJob()).Select(p => p.Name)));
+                yield return Wait(2f);
+                foreach (var lp in Net.LocalPlayers.ToList())
+                {
+                    var pc = Pc(lp);
+                    if (BasicPrompt(pc) && BasicPrompt(pc).IsShowing()) yield return ClickPrompt(pc, 0);
+                }
+                yield return Step("dismiss", new StepCall { Timeout = 60f, ClientLimit = 50f });
             }
-            yield return Step("dismiss", new StepCall { Timeout = 60f, ClientLimit = 50f });
-            if (locked) Cmd("lock time off");
+            finally
+            {
+                if (!ended && job && job.IsJobStarted() && !job.HasJobFinished())
+                {
+                    try { job.ServerJobFailed("nettest: stopped early"); }
+                    catch (Exception e) { Info("10 cleanup: ending the job failed: " + e.GetBaseException().Message); }
+                }
+                if (locked) Cmd("lock time off");
+            }
         }
 
         // ---------------------------------------------------------------- 11. phone box with guests
@@ -432,7 +440,11 @@ namespace HostToolsNetTest
             Check("Host Tools' own kicks aren't logged again as another mod's", !run.Any(a => a.Actor.EndsWith(" (mod)")),
                 string.Join(" | ", run.Where(a => a.Actor.EndsWith(" (mod)"))));
             var cmd = run.Where(a => a.Action.StartsWith("cmd kick")).ToList();
-            Check("successful kicks write only their action line", cmd.All(a => _refusedKickLines.Contains(a.ToString())), string.Join(" | ", cmd));
+            // 12.1's duplicate kick hits a guest already leaving: no action line, so the command audit writes its one "cmd kick ... Ran" line.
+            var stray = cmd.Where(a => !_refusedKickLines.Contains(a.ToString())).ToList();
+            Check("successful kicks write only their action line (besides 12.4's refusal and 12.1's one duplicate)",
+                stray.Count <= 1 && stray.All(a => a.Action == "cmd kick" && a.Reason.StartsWith("Ran") && a.Reason.Contains("duplicate")),
+                string.Join(" | ", cmd));
             yield return DropJoinedPlayers();
             yield return Wait(2f);
             Check("host: back to 1 local player before the ban case", Net.LocalPlayers.Count == 1, $"{Net.LocalPlayers.Count}");
@@ -486,7 +498,7 @@ namespace HostToolsNetTest
                         kickAt = Now;
                     }
                     else if (phase == 1) { phase = 2; from = Console.Count; Cmd("players"); }
-                    else if (phase == 2) { phase = 3; Cmd($"kick {row.Number} \"duplicate\""); }
+                    else if (phase == 2) { phase = 3; if (pressed) Cmd($"kick {row.Number} \"duplicate\""); }
                     if (kickAt >= 0f && goneAt < 0f && Net.PlayerById(tId) == null) { goneAt = Now; countAtGone = Net.Players.Count; }
                 },
             };
@@ -543,76 +555,93 @@ namespace HostToolsNetTest
             var me = HostPlayer;
             Remember("Server", "MaxPlayers");
 
-            yield return Step("drop-one", new StepCall { Timeout = 90f, ClientLimit = 80f });
-            yield return Wait(3f);
-            ModMenu.Open(me);
-            yield return WaitFor(() => ModMenu.IsOpen(me), 8f);
-            yield return Wait(1f);
-            Check("the Tab menu's Server entry opens", KitProbe.OpenEntry(me, "Server"));
-            yield return Frames(3);
-            KitProbe.Move(me, "Close joins", 1);
-            yield return Wait(1.5f);
-            Check("closed: not joinable", !hn.IsJoinable(), $"joinable {hn.IsJoinable()}");
-            Check("closed: the game's split-screen number is the player count on the host", ServerNumber(hn) == 6, $"{ServerNumber(hn)}");
-            yield return ClientNumber("closed: and on the client", 6);
+            bool done = false;
+            try
+            {
+                yield return Step("drop-one", new StepCall { Timeout = 90f, ClientLimit = 80f });
+                yield return Wait(3f);
+                ModMenu.Open(me);
+                yield return WaitFor(() => ModMenu.IsOpen(me), 8f);
+                yield return Wait(1f);
+                Check("the Tab menu's Server entry opens", KitProbe.OpenEntry(me, "Server"));
+                yield return Frames(3);
+                KitProbe.Move(me, "Close joins", 1);
+                yield return Wait(1.5f);
+                Check("closed: not joinable", !hn.IsJoinable(), $"joinable {hn.IsJoinable()}");
+                Check("closed: the game's split-screen number is the player count on the host", ServerNumber(hn) == 6, $"{ServerNumber(hn)}");
+                yield return ClientNumber("closed: and on the client", 6);
 
-            // 12.3a
-            var a = new StepCall { Arg = "20", Timeout = 90f, ClientLimit = 80f };
-            yield return Step("try-guest", a);
-            string da = a.Data ?? "";
-            Check("a guest from a PC already in is refused while joins are closed", da.StartsWith("refused"), da);
-            Check("the refused PC gets the closed banner", da.Contains("banner +"), da);
-            yield return Wait(3f);
-            Check("still 6 players", Net.Players.Count == 6, $"{Net.Players.Count}");
-            var refusedA = HostSide.AuditSince(mark123).Where(x => x.Action == "guest refused").ToList();
-            Check("the refusal is audited once", refusedA.Count == 1 && refusedA[0].Reason == "joins closed", string.Join(" | ", refusedA));
-            if (da.StartsWith("joined")) yield return Step("drop-one", new StepCall { Timeout = 90f, ClientLimit = 80f });
+                // 12.3a
+                var a = new StepCall { Arg = "20", Timeout = 90f, ClientLimit = 80f };
+                yield return Step("try-guest", a);
+                string da = a.Data ?? "";
+                Check("a guest from a PC already in is refused while joins are closed", da.StartsWith("refused"), da);
+                Check("the refused PC gets the closed banner", da.Contains("banner +"), da);
+                yield return Wait(3f);
+                Check("still 6 players", Net.Players.Count == 6, $"{Net.Players.Count}");
+                var refusedA = HostSide.AuditSince(mark123).Where(x => x.Action == "guest refused").ToList();
+                Check("the refusal is audited once", refusedA.Count == 1 && refusedA[0].Reason == "joins closed", string.Join(" | ", refusedA));
+                if (da.StartsWith("joined")) yield return Step("drop-one", new StepCall { Timeout = 90f, ClientLimit = 80f });
 
-            KitProbe.Move(me, "Close joins", -1);
-            yield return Wait(1.5f);
-            Check("open: the number is back to the cap", ServerNumber(hn) == Cap, $"{ServerNumber(hn)}");
-            yield return ClientNumber("open: and on the client", Cap);
-            ModMenu.Close(me);
-            yield return WaitFor(() => !ModMenu.IsOpen(me), 4f);
+                KitProbe.Move(me, "Close joins", -1);
+                yield return Wait(1.5f);
+                Check("open: the number is back to the cap", ServerNumber(hn) == Cap, $"{ServerNumber(hn)}");
+                yield return ClientNumber("open: and on the client", Cap);
+                ModMenu.Close(me);
+                yield return WaitFor(() => !ModMenu.IsOpen(me), 4f);
 
-            // 12.3b
-            Cmd($"config {ModGuid} Server.MaxPlayers 6");
-            yield return Wait(2f);
-            Check("the lobby closes at the lowered cap", !hn.IsJoinable(), $"joinable {hn.IsJoinable()}");
-            Check("the number is 6 on the host", ServerNumber(hn) == 6, $"{ServerNumber(hn)}");
-            yield return ClientNumber("lowered: 6 on the client", 6);
-            var b = new StepCall { Arg = "20", Timeout = 90f, ClientLimit = 80f };
-            yield return Step("try-guest", b);
-            string db = b.Data ?? "";
-            Check("a guest over a lowered cap is refused", db.StartsWith("refused"), db);
-            Check("the refused PC gets the full banner", db.Contains("banner +"), db);
-            yield return Wait(3f);
-            var refusedB = HostSide.AuditSince(mark123).Where(x => x.Action == "guest refused").ToList();
-            Check("6 players, one more 'guest refused' line", Net.Players.Count == 6 && refusedB.Count == 2 && refusedB.Count(x => x.Reason == "full (6 of 6)") == 1,
-                $"{Net.Players.Count} players; {string.Join(" | ", refusedB)}");
-            if (db.StartsWith("joined")) yield return Step("drop-one", new StepCall { Timeout = 90f, ClientLimit = 80f });
+                // 12.3b
+                Cmd($"config {ModGuid} Server.MaxPlayers 6");
+                yield return Wait(2f);
+                Check("the lobby closes at the lowered cap", !hn.IsJoinable(), $"joinable {hn.IsJoinable()}");
+                Check("the number is 6 on the host", ServerNumber(hn) == 6, $"{ServerNumber(hn)}");
+                yield return ClientNumber("lowered: 6 on the client", 6);
+                var b = new StepCall { Arg = "20", Timeout = 90f, ClientLimit = 80f };
+                yield return Step("try-guest", b);
+                string db = b.Data ?? "";
+                Check("a guest over a lowered cap is refused", db.StartsWith("refused"), db);
+                Check("the refused PC gets the full banner", db.Contains("banner +"), db);
+                yield return Wait(3f);
+                var refusedB = HostSide.AuditSince(mark123).Where(x => x.Action == "guest refused").ToList();
+                Check("6 players, one more 'guest refused' line", Net.Players.Count == 6 && refusedB.Count == 2 && refusedB.Count(x => x.Reason == "full (6 of 6)") == 1,
+                    $"{Net.Players.Count} players; {string.Join(" | ", refusedB)}");
+                if (db.StartsWith("joined")) yield return Step("drop-one", new StepCall { Timeout = 90f, ClientLimit = 80f });
 
-            // 12.3c: the raise.
-            Cmd($"config {ModGuid} Server.MaxPlayers 7");
-            yield return Wait(2f);
-            Check("raised to 7: the number is 7 on the host", ServerNumber(hn) == 7, $"{ServerNumber(hn)}");
-            var c = new StepCall { Arg = "20", Timeout = 90f, ClientLimit = 80f };
-            yield return Step("try-guest", c);
-            yield return Wait(3f);
-            Check("a raised cap lets a guest in", (c.Data ?? "").StartsWith("joined") && Net.Players.Count == 7, $"{c.Data}; {Net.Players.Count} players");
-            Cmd($"config {ModGuid} Server.MaxPlayers 10");
-            yield return Wait(2f);
-            Check("a raise above the start cap reaches the host", ServerNumber(hn) == 10 && hn.GetMaxPlayerCount() == 10,
-                $"number {ServerNumber(hn)}, cap {hn.GetMaxPlayerCount()}");
-            yield return ClientNumber("a raise above the start cap reaches the client", 10);
-            Cmd($"config {ModGuid} Server.MaxPlayers {Cap}");
-            yield return Wait(2f);
-            Check("joinable again", hn.IsJoinable(), $"joinable {hn.IsJoinable()}");
-            Check($"the number is {Cap} again", ServerNumber(hn) == Cap, $"{ServerNumber(hn)}");
+                // 12.3c: the raise.
+                Cmd($"config {ModGuid} Server.MaxPlayers 7");
+                yield return Wait(2f);
+                Check("raised to 7: the number is 7 on the host", ServerNumber(hn) == 7, $"{ServerNumber(hn)}");
+                var c = new StepCall { Arg = "20", Timeout = 90f, ClientLimit = 80f };
+                yield return Step("try-guest", c);
+                yield return Wait(3f);
+                Check("a raised cap lets a guest in", (c.Data ?? "").StartsWith("joined") && Net.Players.Count == 7, $"{c.Data}; {Net.Players.Count} players");
+                Cmd($"config {ModGuid} Server.MaxPlayers 10");
+                yield return Wait(2f);
+                Check("a raise above the start cap reaches the host", ServerNumber(hn) == 10 && hn.GetMaxPlayerCount() == 10,
+                    $"number {ServerNumber(hn)}, cap {hn.GetMaxPlayerCount()}");
+                yield return ClientNumber("a raise above the start cap reaches the client", 10);
+                Cmd($"config {ModGuid} Server.MaxPlayers {Cap}");
+                yield return Wait(2f);
+                Check("joinable again", hn.IsJoinable(), $"joinable {hn.IsJoinable()}");
+                Check($"the number is {Cap} again", ServerNumber(hn) == Cap, $"{ServerNumber(hn)}");
+                int ruleFails = HostSide.CaughtFailures("split-screen join rule"), numberFails = HostSide.CaughtFailures("split-screen number");
+                Check("Host Tools' split-screen join code ran without a caught failure", ruleFails == 0 && numberFails == 0,
+                    $"split-screen join rule {ruleFails}, split-screen number {numberFails}");
 
-            yield return Ensure(4);
-            yield return Wait(3f);
-            Check("7 players", Net.Players.Count == 7, $"{Net.Players.Count}");
+                yield return Ensure(4);
+                yield return Wait(3f);
+                Check("7 players", Net.Players.Count == 7, $"{Net.Players.Count}");
+                done = true;
+            }
+            finally
+            {
+                if (!done)   // stopped early: don't hand case 6 a closed or lowered lobby
+                {
+                    try { HostSide.OpenJoins(); } catch (Exception e) { Info("12.3 cleanup: opening joins failed: " + e.GetBaseException().Message); }
+                    Cmd($"config {ModGuid} Server.MaxPlayers {Cap}");
+                    if (ModMenu.IsOpen(me)) ModMenu.Close(me);
+                }
+            }
         }
 
         private static int RemoteCount() => Net.Players.Count(p => !p.IsLocal);
