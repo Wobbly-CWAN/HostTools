@@ -479,9 +479,9 @@ namespace HostToolsNetTest
             yield return Frames(3);
 
             int ev = _events.Count, from = -1, phase = 0, countAtGone = -1;
-            float sent = -1f, kickAt = -1f, goneAt = -1f;
+            float sent = -1f, pressedAt = -1f, askedAt = -1f, kickAt = -1f, goneAt = -1f;
             bool pressed = false;
-            string confirmText = null, rowsAtPress = null;
+            string rowsAtPress = null;
             var call = new StepCall
             {
                 Arg = $"{tId}|{msg}", Timeout = 240f, ClientLimit = 220f,
@@ -492,13 +492,28 @@ namespace HostToolsNetTest
                     {
                         phase = 1;
                         pressed = KitProbe.Press(me, $"Kick (only {name})");
-                        confirmText = KitProbe.Confirm(me);
+                        pressedAt = Now;
                         rowsAtPress = string.Join(" | ", KitProbe.Rows(me).Select(r => r.Label));
-                        if (!string.IsNullOrEmpty(confirmText)) KitProbe.AnswerConfirm(me, true);
-                        kickAt = Now;
                     }
-                    else if (phase == 1) { phase = 2; from = Console.Count; Cmd("players"); }
-                    else if (phase == 2) { phase = 3; if (pressed) Cmd($"kick {row.Number} \"duplicate\""); }
+                    else if (phase == 1)
+                    {
+                        // In a player's window the Confirm is the game's own prompt in that player's view (ModNotify.Prompt), not the
+                        // window's Yes / Cancel; its buttons ignore clicks for 0.3 s.
+                        var p = BasicPrompt(Pc(me));
+                        if (p && p.IsShowing())
+                        {
+                            if (askedAt < 0f) askedAt = Now;
+                            else if (Now - askedAt >= 0.4f)
+                            {
+                                var buttons = p.GetComponentsInChildren<Button>(false);
+                                if (buttons.Length > 0) { buttons[0].onClick.Invoke(); kickAt = Now; }
+                                phase = 2;
+                            }
+                        }
+                        else if (Now - pressedAt > 10f) phase = 4;   // no question came up
+                    }
+                    else if (phase == 2) { phase = 3; from = Console.Count; Cmd("players"); }
+                    else if (phase == 3) { phase = 4; if (kickAt >= 0f) Cmd($"kick {row.Number} \"duplicate\""); }
                     if (kickAt >= 0f && goneAt < 0f && Net.PlayerById(tId) == null) { goneAt = Now; countAtGone = Net.Players.Count; }
                 },
             };
@@ -506,7 +521,7 @@ namespace HostToolsNetTest
             yield return CloseServerWindow(me);
             float took = goneAt >= 0f ? goneAt - kickAt : -1f;
             Check("the window's Kick (only X) works", pressed && kickAt > 0f && goneAt > 0f && took <= 15f,
-                $"pressed {pressed}, gone after {took:F1} s; confirm '{confirmText}'; rows {Cut(rowsAtPress, 500)}");
+                $"pressed {pressed}, asked {askedAt >= 0f}, answered {kickAt >= 0f}, gone after {took:F1} s; rows {Cut(rowsAtPress, 500)}");
             Check("only the guest leaves, 3.5-8 s after the kick; the other 6 stay", took >= 3.5f && took <= 8f && countAtGone == 6,
                 $"{took:F1} s, {countAtGone} players when it left");
             string said = from >= 0 ? Said(from) : "";
