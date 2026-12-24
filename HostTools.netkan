@@ -11,7 +11,7 @@ resources:
   homepage: https://github.com/Wobbly-CWAN/HostTools
   repository: https://github.com/Wobbly-CWAN/HostTools
   bugtracker: https://github.com/Wobbly-CWAN/HostTools/issues
-$kref: '#/ckan/github/Wobbly-CWAN/HostTools/asset_match/HostTools-.*\.zip$'
+$kref: '#/ckan/github/Wobbly-CWAN/HostTools/asset_match/HostTools-[0-9].*\.zip$'
 x_netkan_github:
   prereleases: false
 x_netkan_version_edit:

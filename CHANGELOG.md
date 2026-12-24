@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-24)
 
 Needs ModdingToolkit 0.4.10. Game 1.2, both exes (Steam and Crossplay).
 - Custom games only: every rule and action applies in an online game started from the toolkit's "Custom Multiplayer Game" window (Custom Game on the World page), whose Host Tools section sets max players and friends only. The game's own Host button stays vanilla. `[Dev] TreatEveryHostAsCustom` is for tests.
