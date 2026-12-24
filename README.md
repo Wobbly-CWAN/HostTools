@@ -131,6 +131,15 @@ The outer `flock` queues behind other game runs on the same PC; the runner gets 
 5. `Rules.TravelStaffOnly`: the client's trip to Space gets the game's decline within 5 s and Host Tools' banner, and it stays on the island.
 6. `ban ... --say message`: message, disconnect, the rejoin refused at authentication, `unban`, and the client joins again; bans.json holds the ban in between.
 
+Cases 9 to 12 are a big lobby of 7 players (the host's 3, the client's 4):
+
+9. The cap filled by split-screen and reopened; `players` and the Server window's Players tab list every guest.
+10. A 4-player job (the Burger job) started with 7 in: 4 get it, a kick of a guest on it leaves 3 on the job.
+11. Phone box: a client split-screen guest has its own wait, the host's own guest has none, and a request for another PC's player is refused.
+12. The Server window kicks one guest, who rejoins at once, as does a guest after its own drop-out; split-screen guests are refused while joins are closed or the cap is lowered, and let in after a raise; `kick` on a PC's first player takes the whole PC; the audit log has no stray lines.
+
+They run between 5 and 6 (6 stays the last of the Steam cases).
+
 Cases 7 and 8 test Host Tools against Cheats Menu (its locks and travel rule, and a Cheats Menu spawn during the phone-box wait). They run only with Cheats Menu on both PCs (`Only = 7,8`; without it they log SKIP).
 
 It backs up and restores bans.json and audit.log and puts back every setting it changes. Build, then run from the ModdingToolkit repo with its `tools/selftest/twopc.sh` (the host copy needs Steam running; the laptop is the client):

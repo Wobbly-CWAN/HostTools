@@ -32,6 +32,7 @@ namespace HostToolsNetTest
         protected override IEnumerator HostBeforeJoin()
         {
             if (!_ready) yield break;
+            _runMark = DateTime.UtcNow;
             var hn = HawkNetworkManager.DefaultInstance;
             Check($"host: the custom game's cap is {Cap} (Host Tools' HostServer prefix, from the config)", hn != null && hn.GetMaxPlayerCount() == Cap, $"{hn?.GetMaxPlayerCount()}");
             yield return Wait(2f);   // Host Tools' session watch sees the session start
@@ -46,13 +47,572 @@ namespace HostToolsNetTest
             if (Want(3))
             {
                 yield return Guard("3a. kick one remote guest (player only, console)", DropGuestCase(), 300f);
-                yield return Guard("3b. kick the whole PC with a message, then rejoin", KickCase(), 600f);
+                yield return Guard("3b. kick the whole PC with a message, then rejoin", KickCase(false), 600f);
             }
             if (Want(4)) yield return Guard("4. phone box", PhoneBoxCase(), 400f);
             if (Want(5)) yield return Guard("5. travel rule", TravelCase(), 240f);
+            if (Want(9)) yield return Guard("9. big lobby: 7 players, the cap filled by split-screen, the roster", BigLobbyCase(), 600f);
+            if (Want(10)) yield return Guard("10. a 4-player job with 7 in the lobby", JobCase(), 480f);
+            if (Want(11)) yield return Guard("11. phone box with split-screen guests", GuestPhoneBoxCase(), 480f);
+            if (Want(12)) yield return Guard("12. kicks and rejoins in a big lobby", BigKickCase(), 1200f);
             if (Want(6)) yield return Guard("6. ban, refused rejoin, unban", BanCase(), 900f);
             if (Want(7)) yield return Guard("7. locks and the travel rule against Cheats Menu", CheatsMenuWorldCase(), 300f);
             if (Want(8)) yield return Guard("8. Cheats Menu spawning during the phone-box wait", CheatsMenuSpawnCase(), 240f);
+
+            yield return DropJoinedPlayers();   // the host's split-screen guests
+            // Restore puts audit.log back, so the run's lines go to the test log here.
+            Info("audit since the run started:");
+            foreach (var line in HostSide.AuditSince(_runMark)) Info("audit: " + line);
+        }
+
+        // ================================================================== cases 9-12: a big lobby (7 players, host 3 + client 4)
+
+        private const string ClosedBanner = "Joins are closed on this server.";   // GuestJoins.ClosedText
+        private const string FullBanner = "This server is full";                  // GuestJoins.FullText starts so
+
+        private DateTime _runMark;
+
+        private IEnumerator Ensure(int locals) =>
+            Step("guests-upto", new StepCall { Arg = locals.ToString(), Timeout = 300f, ClientLimit = 280f });
+
+        private static ModPlayer HostLocal(int i) => Net.LocalPlayers.OrderBy(p => p.LocalIndex).ElementAt(i);
+
+        private static bool UniqueName(ModPlayer p) => Net.Players.Count(x => x.Name == p.Name) == 1;
+
+        private static PlayerController Pc(ModPlayer p) => p?.GameController as PlayerController;
+
+        private static uint NetId(PlayerController pc) => pc && pc.networkObject != null ? pc.networkObject.GetNetworkID() : 0u;
+
+        private static void Observe(string what) => Info("OBSERVATION " + what);
+
+        private IEnumerator OpenServerWindowPlayers(ModPlayer me, Outcome result)
+        {
+            result.Ok = false;
+            ModMenu.Open(me);
+            yield return WaitFor(() => ModMenu.IsOpen(me), 8f);
+            yield return Wait(1f);
+            bool entry = KitProbe.OpenEntry(me, "Server");
+            yield return Frames(3);
+            bool press = KitProbe.Press(me, "Open the Server window");
+            yield return WaitFor(() => KitProbe.Window(me) != null, 5f);
+            bool tab = KitProbe.Window(me) != null && KitProbe.ClickTab(me, 1);
+            yield return Frames(3);
+            result.Ok = tab;
+            if (!tab) Check("the Server window opens on its Players tab", false, $"entry {entry}, button {press}; {string.Join(" | ", KitProbe.Rows(me))}");
+        }
+
+        private IEnumerator CloseServerWindow(ModPlayer me)
+        {
+            if (KitProbe.Window(me) != null) KitProbe.ClickClose(me);
+            yield return Frames(3);
+            if (ModMenu.IsOpen(me)) ModMenu.Close(me);
+            yield return WaitFor(() => !ModMenu.IsOpen(me), 4f);
+        }
+
+        // ---------------------------------------------------------------- 9. big lobby
+
+        private IEnumerator BigLobbyCase()
+        {
+            var hn = HawkNetworkManager.DefaultInstance;
+            yield return Ensure(4);
+            for (int i = 0; i < 2; i++)
+            {
+                var j = new Outcome();
+                yield return JoinLocalPlayer(j);
+                yield return Wait(2f);
+            }
+            Check("host: 3 local players (2 split-screen guests)", Net.LocalPlayers.Count == 3, $"{Net.LocalPlayers.Count}");
+            yield return RefreshClientPlayers();
+            yield return Wait(3f);
+            int all = Net.Players.Count, remote = RemoteCount(), guests = Net.Players.Count(p => !p.IsLocal && p.LocalPlayerId > 0);
+            Check("7 players: host's PC 3, the client's 4 (3 remote guests)", all == 7 && remote == 4 && guests == 3 && Net.LocalPlayers.Count == 3,
+                $"{all} players, {remote} remote, {guests} remote guests, {Net.LocalPlayers.Count} local");
+            Check("cap 8 with 7 in: joinable, no Host Tools hold", hn.GetMaxPlayerCount() == Cap && hn.IsJoinable() && OurHandles(hn) == 0,
+                $"cap {hn.GetMaxPlayerCount()}, joinable {hn.IsJoinable()}, our holds {OurHandles(hn)}");
+            yield return Answers("players", $"7 of {Cap} players, joins open");
+
+            var rows = new List<Row>();
+            yield return ReadPlayers(rows);
+            Check("console 'players' lists all 7 once, numbered 1-7",
+                rows.Count == 7 && rows.Select(r => r.Number).OrderBy(x => x).SequenceEqual(Enumerable.Range(1, 7)), Lines(rows));
+            Check("grouped in 2 PCs: the host's with 3, the client's DirectIp one with 4, counts match",
+                _lastGroups == 2 && !_lastHeaders.Any(x => x.StartsWith("count mismatch"))
+                && _lastHeaders.Count(x => x.Contains("[host's PC]") && x.EndsWith(", 3 players")) == 1
+                && _lastHeaders.Count(x => x.EndsWith($"DirectIp:{_clientIp}, 4 players")) == 1, string.Join(" | ", _lastHeaders));
+            Check("the host's 2 guests are marked guest 2 and 3",
+                rows.Where(r => r.HostPc && r.Guest > 0).Select(r => r.Guest).OrderBy(x => x).SequenceEqual(new[] { 2, 3 }), Lines(rows));
+            Check("the client's 3 guests are marked guest 2, 3 and 4; its first player isn't",
+                rows.Where(r => !r.HostPc && r.Guest > 0).Select(r => r.Guest).OrderBy(x => x).SequenceEqual(new[] { 2, 3, 4 })
+                && rows.Count(r => !r.HostPc && r.Guest == 0) == 1, Lines(rows));
+
+            var me = HostPlayer;
+            var open = new Outcome();
+            yield return OpenServerWindowPlayers(me, open);
+            if (open.Ok)
+            {
+                var w = KitProbe.Rows(me);
+                string dump = string.Join(" | ", w.Select(r => $"{r.Kind}:{r.Label}={r.Value} [{r.Badge}]"));
+                var info = w.Where(r => r.Kind == "info").Select(r => r.Label).ToList();
+                Check("Server window Players tab: the count line", info.Any(x => x.StartsWith("7 players, grouped by PC")), Cut(dump, 600));
+                Check("Server window Players tab: one PC line per PC with its count",
+                    info.Any(x => x.Contains("[host's PC], 3 players")) && info.Any(x => x.Contains($"DirectIp:{_clientIp}, 4 players")), string.Join(" | ", info));
+                var players = w.Where(r => r.Kind == "submenu").ToList();
+                Check("Server window Players tab: one row per player (7)", players.Count == 7, Cut(dump, 600));
+                Check("Server window Players tab: badges and guest values",
+                    players.Count(r => r.Badge == "Host") == 3 && players.Count(r => r.Badge == "Guest") == 3
+                    && players.Count(r => (r.Value ?? "").StartsWith("Guest ")) == 5, Cut(dump, 600));
+                yield return Shot("host-server-window-players-7");
+            }
+            yield return CloseServerWindow(me);
+
+            // The cap filled by split-screen.
+            var fourth = new Outcome();
+            yield return JoinLocalPlayer(fourth);
+            yield return Wait(2f);
+            Check($"8 players: the lobby is at its cap of {Cap}", Net.Players.Count == 8, $"{Net.Players.Count}");
+            Check("the game closes the lobby at the cap (GameInstance.Assign: count < max)", !hn.IsJoinable(), $"joinable {hn.IsJoinable()}");
+            Observe($"9.6: Host Tools' joinable handles at the cap: {OurHandles(hn)}");
+            yield return Answers("players", $"8 of {Cap} players, joins closed");
+            yield return Step("count", new StepCall { Arg = "8", Timeout = 30f, ClientLimit = 20f });
+            var o = new Outcome();
+            yield return DropLocalPlayer(o);
+            yield return Wait(2f);
+            Check("the host's 4th player drops out", o.Ok, $"{Net.LocalPlayers.Count} local");
+            Check("7 in: joins open again with no Host Tools hold left", hn.IsJoinable() && OurHandles(hn) == 0,
+                $"joinable {hn.IsJoinable()}, our holds {OurHandles(hn)}");
+            yield return Answers("players", $"7 of {Cap} players, joins open");
+        }
+
+        // ---------------------------------------------------------------- 10. a 4-player job with 7 in the lobby
+
+        private static PlayerControllerEmployment Employment(ModPlayer p) { var pc = Pc(p); return pc ? pc.GetPlayerControllerEmployment() : null; }
+
+        private IEnumerator JobCase()
+        {
+            var hostP1 = HostPlayer;
+            var types = new[] { typeof(BurgerJobDispensor), typeof(NewsRoundJobDispensor), typeof(QuizMasterJobDispensor) };
+            var why = new List<string>();
+            JobDispensorBehaviour disp = null;
+            bool locked = false, found = false;
+            foreach (var type in types)
+            {
+                var d = UnityEngine.Object.FindObjectsOfType(type, true).FirstOrDefault() as JobDispensorBehaviour;
+                if (!d) { why.Add(type.Name + ": not in the scenes"); continue; }
+                found = true;
+                Info($"job dispenser: {type.Name} '{d.name}' at {d.transform.position}");
+
+                // Gather: everyone out of their seats, the host's player 1 in front, the other six on a ring around that point.
+                foreach (var lp in Net.LocalPlayers.ToList()) yield return LeaveSeat(Pc(lp));
+                yield return Step("dismiss", new StepCall { Timeout = 60f, ClientLimit = 50f });
+                Vector3 at = d.transform.position + d.transform.forward * 3f + Vector3.up * 0.5f;
+                var others = Net.Players.Where(p => !p.Equals(hostP1)).ToList();
+                var mo = new Outcome();
+                yield return MoveRemotePlayer(hostP1, at, Quaternion.LookRotation(-d.transform.forward), mo, 3f, 45f);
+                for (int i = 0; i < others.Count; i++)
+                {
+                    float a = i * Mathf.PI * 2f / Math.Max(1, others.Count);
+                    yield return MoveRemotePlayer(others[i], at + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * 2.5f, Quaternion.identity, mo, 3f, 45f);
+                }
+                yield return Wait(5f);
+
+                bool allowed = d.IsServerAllowedDispenseJob();
+                if (!allowed)
+                {
+                    Remember("World", "LockTime");
+                    Remember("World", "LockedHour");
+                    Cmd("lock time 12");
+                    locked = true;
+                    yield return Wait(3f);
+                    allowed = d.IsServerAllowedDispenseJob();
+                }
+                if (!allowed) { why.Add(type.Name + ": the dispenser doesn't allow a job, at noon either"); continue; }
+                disp = d;
+                break;
+            }
+            if (!found) { Check("a 4-player job dispenser is in the island's scenes", false, string.Join("; ", why)); yield break; }
+            if (!disp)
+            {
+                Skip("10. 4-player job", string.Join("; ", why));
+                if (locked) Cmd("lock time off");
+                yield break;
+            }
+            Observe($"10.3: dispenser {disp.GetType().Name}; the time lock was {(locked ? "needed" : "not needed")}");
+
+            var from = Pc(hostP1).GetPlayerTransform().position;
+            var dist = Net.Players.Select(p => new { p, d = Pc(p) && Pc(p).GetPlayerTransform() ? Vector3.Distance(Pc(p).GetPlayerTransform().position, from) : -1f }).ToList();
+            Check("all 7 within 50 m of the host's player 1 (the game's gather radius)", dist.Count == 7 && dist.All(x => x.d >= 0f && x.d <= 50f),
+                string.Join(", ", dist.Select(x => $"{x.p.Name} {x.d:F1} m")));
+            var cannot = Net.Players.Where(p => Employment(p) == null || !Employment(p).CanWork()).Select(p => p.Name).ToList();
+            if (cannot.Count > 0) Observe("10.3: can't work: " + string.Join(", ", cannot));
+            int gathered = dist.Count(x => x.d >= 0f && x.d <= 50f && Employment(x.p) != null && Employment(x.p).CanWork());
+
+            int ex0 = ExceptionCount;
+            JobMission job = null;
+            disp.StartJob(Pc(hostP1), j => job = j);
+            var started = new Outcome();
+            yield return Until(() => job != null && job.IsJobStarted(), 20f, started);
+            Check($"the job starts with 7 in the lobby ({disp.GetType().Name})", started.Ok, $"{started.Seconds:F1} s; job {(job ? job.name : "none")}");
+            if (!started.Ok)
+            {
+                if (locked) Cmd("lock time off");
+                yield break;
+            }
+            yield return Wait(3f);
+            var on = job.GetControllersOnJob().ToList();
+            Check("the game puts 4 on it, its limit (JobMission.StartJob trims the list)", job.GetMaxPlayers() == 4 && on.Count == Math.Min(4, gathered),
+                $"max {job.GetMaxPlayers()}, on it {on.Count}, gathered {gathered}");
+            var onIds = new HashSet<uint>(on.Select(NetId));
+            var left = Net.Players.Where(p => !onIds.Contains(p.NetworkId)).ToList();
+            Check("the players left out aren't on a job", left.All(p => Employment(p) != null && !Employment(p).IsAlreadyOnAJob()),
+                string.Join(", ", left.Select(p => $"{p.Name} {Employment(p)?.IsAlreadyOnAJob()}")));
+            Check("each player on it has it as their active job", on.All(pc => pc && pc.GetPlayerControllerEmployment().GetActiveJob() == job),
+                string.Join(", ", on.Select(pc => pc ? pc.GetPlayerName() : "?")));
+            Observe("10.4: on the job: " + string.Join(", ", Net.Players.Where(p => onIds.Contains(p.NetworkId)).Select(p => $"{p.Name} ({(p.IsLocal ? "host" : "client")} PC)"))
+                    + "; not on it: " + string.Join(", ", left.Select(p => $"{p.Name} ({(p.IsLocal ? "host" : "client")} PC)")));
+            Check("no exception while the job started", ExceptionCount == ex0, ExceptionsSince(ex0));
+            yield return Answers("players", $"7 of {Cap} players");
+            var state = new StepCall { Timeout = 30f, ClientLimit = 20f };
+            yield return Step("job-state", state);
+            var mine = Net.Players.Where(p => !p.IsLocal).Select(p => $"{p.NetworkId}:{(onIds.Contains(p.NetworkId) ? 1 : 0)}").OrderBy(x => x).ToList();
+            var theirs = (state.Data ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Split(':'))
+                .Where(x => x.Length == 3).Select(x => $"{x[0]}:{x[2]}").OrderBy(x => x).ToList();
+            Check("the client sees the same of its players on the job as the host", mine.SequenceEqual(theirs), $"host {string.Join(", ", mine)}; client {state.Data}");
+            yield return Shot("host-job-7");
+
+            // 10.5: kick a client guest who is on the job.
+            var g = Net.Players.FirstOrDefault(p => !p.IsLocal && p.LocalPlayerId > 0 && onIds.Contains(p.NetworkId));
+            if (g == null) Skip("10.5 kick a guest on the job", "no client guest got the job: " + string.Join(", ", on.Select(pc => pc ? pc.GetPlayerName() : "?")));
+            else
+            {
+                var rows = new List<Row>();
+                yield return ReadPlayers(rows);
+                var row = rows.FirstOrDefault(r => !r.HostPc && r.Guest == g.LocalPlayerId + 1 && r.Name == g.Name);
+                if (row == null) Check($"console 'players' lists the guest {g.Name}", false, Lines(rows));
+                else
+                {
+                    uint gid = g.NetworkId;
+                    int ex1 = ExceptionCount;
+                    Cmd($"kick {row.Number} \"nettest job kick\"");
+                    var gone = new Outcome();
+                    yield return Until(() => Net.PlayerById(gid) == null, 15f, gone);
+                    yield return Wait(3f);
+                    Check("the kicked guest leaves; the job carries on with 3",
+                        gone.Ok && job && job.IsJobStarted() && !job.HasJobFinished() && job.GetControllersOnJob().Count == 3,
+                        $"gone {gone.Ok}; started {(job ? job.IsJobStarted() : false)}, finished {(job ? job.HasJobFinished() : false)}, on it {(job ? job.GetControllersOnJob().Count : -1)}");
+                    var texts = ExceptionTextsSince(ex1);
+                    Check("no exception with a Host Tools frame", !texts.Any(x => x.Contains("HostTools")), string.Join(" | ", texts.Where(x => x.Contains("HostTools"))));
+                    var rest = texts.Where(x => !x.Contains("HostTools")).ToList();
+                    if (rest.Count > 0) Observe("10.5: other new exceptions: " + string.Join(" | ", rest));
+                    yield return Ensure(4);
+                }
+            }
+
+            // 10.6: end.
+            if (job) job.ServerJobFailed("nettest: done");
+            var free = new Outcome();
+            yield return Until(() => Net.Players.All(p => Employment(p) != null && !Employment(p).IsAlreadyOnAJob()), 20f, free);
+            Check("the job ends and everyone is free", free.Ok,
+                string.Join(", ", Net.Players.Where(p => Employment(p) == null || Employment(p).IsAlreadyOnAJob()).Select(p => p.Name)));
+            yield return Wait(2f);
+            foreach (var lp in Net.LocalPlayers.ToList())
+            {
+                var pc = Pc(lp);
+                if (BasicPrompt(pc) && BasicPrompt(pc).IsShowing()) yield return ClickPrompt(pc, 0);
+            }
+            yield return Step("dismiss", new StepCall { Timeout = 60f, ClientLimit = 50f });
+            if (locked) Cmd("lock time off");
+        }
+
+        // ---------------------------------------------------------------- 11. phone box with guests
+
+        private IEnumerator GuestPhoneBoxCase()
+        {
+            Remember("Rules", "PhoneBoxCooldown");
+            Cmd($"config {ModGuid} Rules.PhoneBoxCooldown {Cooldown}");
+            yield return Frames(3);
+
+            // 11.1: a client split-screen guest's own request.
+            var who = new StepCall { Arg = "1", Timeout = 30f, ClientLimit = 20f };
+            yield return Step("who-local", who);
+            uint.TryParse(who.Data ?? "", out uint gid);
+            if (Net.PlayerById(gid) == null) { Check("the client names its split-screen guest", false, who.Data ?? who.Detail); yield break; }
+            var run = new BoxRun();
+            yield return FirstBoxRequest(run, gid, 1);
+            if (!run.Ok) yield break;
+            yield return Step("phonebox-again", new StepCall { Arg = $"{run.BoxId}|{run.VehId}|1", Timeout = 120f, ClientLimit = 100f });
+
+            // 11.2: the host's own guest doesn't wait.
+            var box = FindBox(run.BoxId);
+            if (!box || Net.LocalPlayers.Count < 2) { Check("the phone box and the host's guest", false, $"{Net.LocalPlayers.Count} local players"); yield break; }
+            var hg = HostLocal(1);
+            var hgPc = Pc(hg);
+            var act = box.GetActionEnterExitInteract();
+            yield return LeaveSeat(hgPc);
+            Vector3 bp = box.transform.position;
+            Vector3 away = run.Spawn.HasValue ? bp - run.Spawn.Value : box.transform.forward;
+            away.y = 0f;
+            if (away.sqrMagnitude < 0.01f) away = Vector3.forward;
+            away.Normalize();
+            var moved = new Outcome();
+            yield return MoveRemotePlayer(hg, bp + away * 2.5f + Vector3.up * 0.5f, Quaternion.LookRotation(-away), moved, 3f, 20f);
+            yield return Wait(2f);
+            float t = Now;
+            var ids = new uint[2];
+            for (int i = 0; i < 2; i++)
+            {
+                yield return LeaveSeat(hgPc);
+                act.RequestEnter(hgPc);
+                var seated = new Outcome();
+                yield return Until(() => act.GetDriverController() == hgPc, 10f, seated);
+                if (!seated.Ok) { Check("the host's guest enters the phone box", false, $"request {i + 1}"); yield break; }
+                yield return Wait(1.5f);
+                var unlocked = box.GetUnlockedVehicles(hgPc);
+                var v = unlocked != null && unlocked.Count > 0 ? unlocked[0] : AnyVehicle(box);
+                if (v == null) { Check("there's a vehicle to ask for", false); yield break; }
+                box.ClientSpawnVehicle(v, hgPc);
+                PlayerVehicle got = null;
+                yield return Until(() => (got = VehicleOf(hgPc)) != null, 20f);
+                ids[i] = got && got.networkObject != null ? got.networkObject.GetNetworkID() : 0u;
+            }
+            Check("the host's own players don't wait (staff): two vehicles in a row", ids[0] != 0 && ids[1] != 0 && ids[0] != ids[1], $"{ids[0]}, {ids[1]}");
+            yield return Wait(2f);
+            Check("and no wait banner on the host", BannerAt(x => x.StartsWith(WaitBanner, StringComparison.Ordinal), t) < 0f, BannersSince(t));
+
+            // 11.3: a request for another PC's player.
+            yield return LeaveSeat(hgPc);
+            yield return MoveRemotePlayer(hg, bp + away * 2.5f + Vector3.up * 0.5f, Quaternion.LookRotation(-away), moved, 3f, 20f);
+            act.RequestEnter(hgPc);
+            var again = new Outcome();
+            yield return Until(() => act.GetDriverController() == hgPc, 10f, again);
+            if (!again.Ok) { Check("the host's guest is back in the phone box", false); yield break; }
+            yield return Wait(1.5f);
+            var mark = DateTime.UtcNow.AddSeconds(-1);
+            yield return Step("box-foreign", new StepCall { Arg = $"{run.BoxId}|{NetId(hgPc)}", Timeout = 30f, ClientLimit = 20f });
+            yield return Wait(6f);
+            Check("Host Tools refuses a vehicle asked for another PC's player: no vehicle, the player still seated",
+                VehicleOf(hgPc) == null && act.GetDriverController() == hgPc, $"in a vehicle {VehicleOf(hgPc) != null}, driver {act.GetDriverController() == hgPc}");
+            var audit = HostSide.AuditSince(mark);
+            Check("the audit log has 'phone box refused' with the client's ID",
+                audit.Any(a => a.Action == "phone box refused" && _clientIp != null && a.Target.Contains(_clientIp)), string.Join(" | ", audit));
+            yield return LeaveSeat(hgPc);
+        }
+
+        // ---------------------------------------------------------------- 12. kicks and rejoins in a big lobby
+
+        private readonly HashSet<string> _refusedKickLines = new HashSet<string>();
+
+        private IEnumerator BigKickCase()
+        {
+            var mark12 = DateTime.UtcNow.AddSeconds(-1);
+            yield return WindowKickGuest(mark12);
+            yield return SelfDrop();
+            yield return ClosedAndLoweredGuests();
+
+            // 12.4: kicking a player on the host's own PC is refused.
+            var rows = new List<Row>();
+            yield return ReadPlayers(rows);
+            var own = rows.FirstOrDefault(r => r.HostPc && r.Guest > 0);
+            if (own == null) Check("console 'players' lists a guest on the host's PC", false, Lines(rows));
+            else
+            {
+                var mark = DateTime.UtcNow.AddSeconds(-1);
+                yield return Answers($"kick {own.Number} \"x\"", "That's a player on your PC");
+                var audit = HostSide.AuditSince(mark);
+                var refused = audit.Where(a => a.Action == "cmd kick" && a.Reason.StartsWith("Refused")).ToList();
+                foreach (var a in refused) _refusedKickLines.Add(a.ToString());
+                Check("the refused kick is audited as a command", refused.Count > 0, string.Join(" | ", audit));
+                Check("and the host's guest is still here", Net.LocalPlayers.Count == 3, $"{Net.LocalPlayers.Count}");
+            }
+
+            // 12.5: kick on the client's player 1 takes the whole PC (D88).
+            yield return KickCase(true);
+
+            // 12.6: audit hygiene over the whole run so far.
+            var run = HostSide.AuditSince(_runMark);
+            Check("Host Tools' own kicks aren't logged again as another mod's", !run.Any(a => a.Actor.EndsWith(" (mod)")),
+                string.Join(" | ", run.Where(a => a.Actor.EndsWith(" (mod)"))));
+            var cmd = run.Where(a => a.Action.StartsWith("cmd kick")).ToList();
+            Check("successful kicks write only their action line", cmd.All(a => _refusedKickLines.Contains(a.ToString())), string.Join(" | ", cmd));
+            yield return DropJoinedPlayers();
+            yield return Wait(2f);
+            Check("host: back to 1 local player before the ban case", Net.LocalPlayers.Count == 1, $"{Net.LocalPlayers.Count}");
+        }
+
+        // 12.1: the Server window kicks one client guest with a message, and the guest comes straight back.
+        private IEnumerator WindowKickGuest(DateTime mark12)
+        {
+            var t = Net.Players.Where(p => !p.IsLocal && p.LocalPlayerId > 0 && UniqueName(p)).OrderByDescending(p => p.LocalPlayerId).FirstOrDefault();
+            if (t == null) { Skip("12.1 the window kick", "no remote guest with a unique name: " + string.Join(", ", Net.Players.Select(p => p.Name))); yield break; }
+            string name = t.Name;
+            uint tId = t.NetworkId;
+            int guestNo = t.LocalPlayerId + 1;
+            string pcNames = string.Join(", ", Net.Players.Where(p => !p.IsLocal && p.ConnectionId == t.ConnectionId).OrderBy(p => p.LocalPlayerId).Select(p => p.Name));
+            var rows = new List<Row>();
+            yield return ReadPlayers(rows);
+            var row = rows.FirstOrDefault(r => !r.HostPc && r.Name == name);
+            if (row == null) { Check($"console 'players' lists the guest {name}", false, Lines(rows)); yield break; }
+
+            const string msg = "Host Tools test: window kick";
+            var me = HostPlayer;
+            var open = new Outcome();
+            yield return OpenServerWindowPlayers(me, open);
+            if (!open.Ok) { yield return CloseServerWindow(me); yield break; }
+            KitProbe.Press(me, name);
+            yield return Frames(3);
+            var labels = KitProbe.Rows(me).Select(r => r.Label).ToList();
+            Check("the guest's page offers both scopes (D88)", labels.Contains($"Kick (only {name})") && labels.Contains($"Kick whole PC ({pcNames})"), string.Join(" | ", labels));
+            string typedReason = KitProbe.Type(me, "Reason", "nettest window kick");
+            string typedMsg = KitProbe.Type(me, "Message to them", msg);
+            Info($"typed the reason ({typedReason ?? "ok"}) and the message ({typedMsg ?? "ok"})");
+            yield return Frames(3);
+
+            int ev = _events.Count, from = -1, phase = 0, countAtGone = -1;
+            float sent = -1f, kickAt = -1f, goneAt = -1f;
+            bool pressed = false;
+            string confirmText = null, rowsAtPress = null;
+            var call = new StepCall
+            {
+                Arg = $"{tId}|{msg}", Timeout = 240f, ClientLimit = 220f,
+                WhileWaiting = () =>
+                {
+                    if (sent < 0f) sent = Now;
+                    if (phase == 0 && Now - sent >= 2f)
+                    {
+                        phase = 1;
+                        pressed = KitProbe.Press(me, $"Kick (only {name})");
+                        confirmText = KitProbe.Confirm(me);
+                        rowsAtPress = string.Join(" | ", KitProbe.Rows(me).Select(r => r.Label));
+                        if (!string.IsNullOrEmpty(confirmText)) KitProbe.AnswerConfirm(me, true);
+                        kickAt = Now;
+                    }
+                    else if (phase == 1) { phase = 2; from = Console.Count; Cmd("players"); }
+                    else if (phase == 2) { phase = 3; Cmd($"kick {row.Number} \"duplicate\""); }
+                    if (kickAt >= 0f && goneAt < 0f && Net.PlayerById(tId) == null) { goneAt = Now; countAtGone = Net.Players.Count; }
+                },
+            };
+            yield return Step("guest-kicked", call);
+            yield return CloseServerWindow(me);
+            float took = goneAt >= 0f ? goneAt - kickAt : -1f;
+            Check("the window's Kick (only X) works", pressed && kickAt > 0f && goneAt > 0f && took <= 15f,
+                $"pressed {pressed}, gone after {took:F1} s; confirm '{confirmText}'; rows {Cut(rowsAtPress, 500)}");
+            Check("only the guest leaves, 3.5-8 s after the kick; the other 6 stay", took >= 3.5f && took <= 8f && countAtGone == 6,
+                $"{took:F1} s, {countAtGone} players when it left");
+            string said = from >= 0 ? Said(from) : "";
+            Check("console 'players' marks the guest [being kicked] during the wait", said.Contains($"{name}  [guest {guestNo}]  [being kicked]"), Cut(said, 500));
+            var audit = HostSide.AuditSince(mark12);
+            var kicks = audit.Where(a => a.Action == "kick player" && a.Target.Contains(name)).ToList();
+            Check("a second kick during the wait adds no second line or event", kicks.Count == 1 && _events.Skip(ev).Count(e => e.StartsWith("kicked|")) == 1,
+                $"{string.Join(" | ", audit)}; events {string.Join(" | ", _events.Skip(ev))}");
+            Check("the audit line names the host's player, not the console", kicks.Count > 0 && kicks[0].Actor == me.Name, kicks.Count > 0 ? kicks[0].Actor : "no line");
+            Check("the host doesn't show the message", BannerAt(msg, 0f) < 0f, BannersSince(kickAt - 1f));
+            yield return Wait(3f);
+            yield return RefreshClientPlayers();
+            int f2 = Console.Count;
+            yield return ReadPlayers(rows);
+            Check("7 again; 'players' lists the rejoined guest with a guest mark and no [being kicked]",
+                Net.Players.Count == 7 && rows.Count(r => !r.HostPc && r.Guest > 0) == 3 && !Said(f2).Contains("[being kicked]"), Lines(rows));
+        }
+
+        // 12.2: the guest's own drop-out, and an immediate rejoin.
+        private IEnumerator SelfDrop()
+        {
+            var mark = DateTime.UtcNow.AddSeconds(-1);
+            var call = new StepCall { Timeout = 180f, ClientLimit = 170f };
+            yield return Step("self-drop", call);
+            Observe("12.2: the guest's own drop-out and rejoin: " + (call.Data ?? call.Detail));
+            yield return Wait(3f);
+            Check("7 players after the guest's own drop-out and rejoin", Net.Players.Count == 7, $"{Net.Players.Count}");
+            var audit = HostSide.AuditSince(mark);
+            Check("a drop-out isn't a kick: no kick line", !audit.Any(a => a.Action.StartsWith("kick")), string.Join(" | ", audit));
+        }
+
+        private static int ServerNumber(HawkNetworkManager hn) => hn.GetServerInformation().maxPlayers;
+
+        private IEnumerator ClientNumber(string what, int want)
+        {
+            var call = new StepCall { Timeout = 30f, ClientLimit = 20f };
+            yield return Step("info", call);
+            Check(what, call.Data == want.ToString(), $"the client's number {call.Data ?? call.Detail}, expected {want}");
+        }
+
+        // 12.3: a split-screen guest from a PC already in, while joins are closed or over a lowered cap, is refused; a raised cap lets it in.
+        private IEnumerator ClosedAndLoweredGuests()
+        {
+            var hn = HawkNetworkManager.DefaultInstance;
+            var mark123 = DateTime.UtcNow.AddSeconds(-1);
+            var me = HostPlayer;
+            Remember("Server", "MaxPlayers");
+
+            yield return Step("drop-one", new StepCall { Timeout = 90f, ClientLimit = 80f });
+            yield return Wait(3f);
+            ModMenu.Open(me);
+            yield return WaitFor(() => ModMenu.IsOpen(me), 8f);
+            yield return Wait(1f);
+            Check("the Tab menu's Server entry opens", KitProbe.OpenEntry(me, "Server"));
+            yield return Frames(3);
+            KitProbe.Move(me, "Close joins", 1);
+            yield return Wait(1.5f);
+            Check("closed: not joinable", !hn.IsJoinable(), $"joinable {hn.IsJoinable()}");
+            Check("closed: the game's split-screen number is the player count on the host", ServerNumber(hn) == 6, $"{ServerNumber(hn)}");
+            yield return ClientNumber("closed: and on the client", 6);
+
+            // 12.3a
+            var a = new StepCall { Arg = "20", Timeout = 90f, ClientLimit = 80f };
+            yield return Step("try-guest", a);
+            string da = a.Data ?? "";
+            Check("a guest from a PC already in is refused while joins are closed", da.StartsWith("refused"), da);
+            Check("the refused PC gets the closed banner", da.Contains("banner +"), da);
+            yield return Wait(3f);
+            Check("still 6 players", Net.Players.Count == 6, $"{Net.Players.Count}");
+            var refusedA = HostSide.AuditSince(mark123).Where(x => x.Action == "guest refused").ToList();
+            Check("the refusal is audited once", refusedA.Count == 1 && refusedA[0].Reason == "joins closed", string.Join(" | ", refusedA));
+            if (da.StartsWith("joined")) yield return Step("drop-one", new StepCall { Timeout = 90f, ClientLimit = 80f });
+
+            KitProbe.Move(me, "Close joins", -1);
+            yield return Wait(1.5f);
+            Check("open: the number is back to the cap", ServerNumber(hn) == Cap, $"{ServerNumber(hn)}");
+            yield return ClientNumber("open: and on the client", Cap);
+            ModMenu.Close(me);
+            yield return WaitFor(() => !ModMenu.IsOpen(me), 4f);
+
+            // 12.3b
+            Cmd($"config {ModGuid} Server.MaxPlayers 6");
+            yield return Wait(2f);
+            Check("the lobby closes at the lowered cap", !hn.IsJoinable(), $"joinable {hn.IsJoinable()}");
+            Check("the number is 6 on the host", ServerNumber(hn) == 6, $"{ServerNumber(hn)}");
+            yield return ClientNumber("lowered: 6 on the client", 6);
+            var b = new StepCall { Arg = "20", Timeout = 90f, ClientLimit = 80f };
+            yield return Step("try-guest", b);
+            string db = b.Data ?? "";
+            Check("a guest over a lowered cap is refused", db.StartsWith("refused"), db);
+            Check("the refused PC gets the full banner", db.Contains("banner +"), db);
+            yield return Wait(3f);
+            var refusedB = HostSide.AuditSince(mark123).Where(x => x.Action == "guest refused").ToList();
+            Check("6 players, one more 'guest refused' line", Net.Players.Count == 6 && refusedB.Count == 2 && refusedB.Count(x => x.Reason == "full (6 of 6)") == 1,
+                $"{Net.Players.Count} players; {string.Join(" | ", refusedB)}");
+            if (db.StartsWith("joined")) yield return Step("drop-one", new StepCall { Timeout = 90f, ClientLimit = 80f });
+
+            // 12.3c: the raise.
+            Cmd($"config {ModGuid} Server.MaxPlayers 7");
+            yield return Wait(2f);
+            Check("raised to 7: the number is 7 on the host", ServerNumber(hn) == 7, $"{ServerNumber(hn)}");
+            var c = new StepCall { Arg = "20", Timeout = 90f, ClientLimit = 80f };
+            yield return Step("try-guest", c);
+            yield return Wait(3f);
+            Check("a raised cap lets a guest in", (c.Data ?? "").StartsWith("joined") && Net.Players.Count == 7, $"{c.Data}; {Net.Players.Count} players");
+            Cmd($"config {ModGuid} Server.MaxPlayers 10");
+            yield return Wait(2f);
+            Check("a raise above the start cap reaches the host", ServerNumber(hn) == 10 && hn.GetMaxPlayerCount() == 10,
+                $"number {ServerNumber(hn)}, cap {hn.GetMaxPlayerCount()}");
+            yield return ClientNumber("a raise above the start cap reaches the client", 10);
+            Cmd($"config {ModGuid} Server.MaxPlayers {Cap}");
+            yield return Wait(2f);
+            Check("joinable again", hn.IsJoinable(), $"joinable {hn.IsJoinable()}");
+            Check($"the number is {Cap} again", ServerNumber(hn) == Cap, $"{ServerNumber(hn)}");
+
+            yield return Ensure(4);
+            yield return Wait(3f);
+            Check("7 players", Net.Players.Count == 7, $"{Net.Players.Count}");
         }
 
         private static int RemoteCount() => Net.Players.Count(p => !p.IsLocal);
@@ -232,12 +792,14 @@ namespace HostToolsNetTest
 
         // ---------------------------------------------------------------- 3b. kick with a message
 
-        private IEnumerator KickCase()
+        // 3b: kickpc. 12.5 (viaKick): kick on the client's player 1, which takes the whole PC just the same (D88).
+        private IEnumerator KickCase(bool viaKick)
         {
             var rows = new List<Row>();
             yield return ReadPlayers(rows);
             var first = ClientFirst(rows);
             if (first == null) { Check("console 'players' lists the client's first player", false, Lines(rows)); yield break; }
+            var clientNames = rows.Where(r => !r.HostPc).Select(r => r.Name).ToList();
             const string reason = "nettest kick reason", msg = "Host Tools test: please step out for a moment";
             int ev = _events.Count, from = Console.Count;
             var mark = DateTime.UtcNow.AddSeconds(-1);
@@ -248,19 +810,23 @@ namespace HostToolsNetTest
                 WhileWaiting = () =>
                 {
                     if (sent < 0f) sent = Now;
-                    if (kickAt < 0f && Now - sent >= 2f) { kickAt = Now; Cmd($"kickpc {first.Number} \"{reason}\" --say \"{msg}\""); }
+                    if (kickAt < 0f && Now - sent >= 2f) { kickAt = Now; Cmd($"{(viaKick ? "kick" : "kickpc")} {first.Number} \"{reason}\" --say \"{msg}\""); }
                     if (kickAt >= 0f && goneAt < 0f && RemotePlayer == null) goneAt = Now;
                 },
             };
             yield return Step("kicked", call);
             string said = Said(from);
-            Check("console 'kickpc <client's player 1> reason --say message' names the whole PC and who leaves", said.Contains("whole PC") && said.Contains("after the message"), Cut(said, 300));
+            if (viaKick)
+                Check("console 'kick <client's player 1> reason --say message' takes the whole PC and names all 4",
+                    said.Contains("Kicked the whole PC") && said.Contains("after the message") && said.Contains("can't leave alone, so the whole PC goes")
+                    && clientNames.Count == 4 && clientNames.All(said.Contains), $"{string.Join(", ", clientNames)}; {Cut(said, 400)}");
+            else Check("console 'kickpc <client's player 1> reason --say message' names the whole PC and who leaves", said.Contains("whole PC") && said.Contains("after the message"), Cut(said, 300));
             Check("the client's PC leaves about 4 s after the kick, not at once (the message goes first)",
                 kickAt > 0f && goneAt > 0f && goneAt - kickAt >= 3.5f && goneAt - kickAt <= 12f, goneAt > 0f ? $"{goneAt - kickAt:F1} s" : "never left");
             Check("the host doesn't show the message: it goes to that PC only", BannerAt(msg, 0f) < 0f, BannersSince(kickAt > 0f ? kickAt - 1f : 0f));
             var audit = HostSide.AuditSince(mark);
             var k = audit.FirstOrDefault(a => a.Action == "kick pc");
-            Check("the audit log has the kick, its reason and the client's ID", k != null && k.Reason == reason && (_clientIp == null || k.Target.Contains(_clientIp)),
+            Check("the audit log has the kick, its reason and the client's ID", k != null && k.Reason == reason && (_clientIp == null || k.Target.Contains(_clientIp)) && (!viaKick || k.Target.Contains("(whole PC leaves)")),
                 string.Join(" | ", audit));
             Check("Api.PlayerKicked fires with the reason", _events.Skip(ev).Any(e => e.StartsWith("kicked|") && e.Contains("|" + reason + "|")), string.Join(" | ", _events.Skip(ev)));
             var back = new Outcome();
@@ -298,7 +864,9 @@ namespace HostToolsNetTest
         }
 
         /// <summary>The client walks to its nearest phone box and takes a vehicle there: its wait starts. Cases 4 and 8.</summary>
-        private IEnumerator FirstBoxRequest(BoxRun run)
+        /// <param name="movePlayerNetId">The client player to walk to the box; 0: its first player.</param>
+        /// <param name="clientIndex">That player's local index on the client.</param>
+        private IEnumerator FirstBoxRequest(BoxRun run, uint movePlayerNetId = 0, int clientIndex = 0)
         {
             var find = new StepCall { Timeout = 30f, ClientLimit = 20f };
             yield return Step("phonebox-find", find);
@@ -307,8 +875,8 @@ namespace HostToolsNetTest
             Check("the host has that phone box too", box != null, $"network id {boxId}");
             if (!box) yield break;
             var spawn = SpawnPoint(box);
-            var p1 = Net.Players.FirstOrDefault(p => !p.IsLocal && p.LocalPlayerId == 0);
-            if (p1 == null) { Check("the client's first player is here", false); yield break; }
+            var p1 = movePlayerNetId != 0 ? Net.PlayerById(movePlayerNetId) : Net.Players.FirstOrDefault(p => !p.IsLocal && p.LocalPlayerId == 0);
+            if (p1 == null) { Check(clientIndex == 0 ? "the client's first player is here" : "the client's guest is here", false); yield break; }
             // Walk them up to it: stand on the far side from where vehicles appear.
             Vector3 bp = box.transform.position;
             Vector3 away = spawn.HasValue ? bp - spawn.Value : box.transform.forward;
@@ -320,11 +888,12 @@ namespace HostToolsNetTest
             Info($"the client's player at the phone box: {(moved.Ok ? "there" : "not quite there")} ({moved.Detail})");
             yield return Wait(2f);
 
-            var first = new StepCall { Arg = boxId.ToString(), Timeout = 120f, ClientLimit = 100f };
+            var first = new StepCall { Arg = clientIndex == 0 ? boxId.ToString() : $"{boxId}|{clientIndex}", Timeout = 120f, ClientLimit = 100f };
             yield return Step("phonebox-first", first);
             uint.TryParse(first.Data ?? "", out uint vehId);
             var veh = vehId != 0 ? FindVehicle(vehId) : null;
-            Check("host: the first request spawned a vehicle at the box (Host Tools put the request's read position back)",
+            Check(clientIndex == 0 ? "host: the first request spawned a vehicle at the box (Host Tools put the request's read position back)"
+                    : "host: the guest's first request spawned a vehicle at the box",
                 veh != null && (!spawn.HasValue || Vector3.Distance(veh.transform.position, spawn.Value) < 10f),
                 veh != null ? $"vehicle {vehId} {(spawn.HasValue ? Vector3.Distance(veh.transform.position, spawn.Value).ToString("F1") + " m from the spawn point" : "")}" : $"no vehicle {vehId}");
             run.BoxId = boxId;
@@ -539,9 +1108,20 @@ namespace HostToolsNetTest
                 case "whoami": ClientWhoAmI(detail); break;
                 case "after-drop": yield return ClientAfterDrop(int.Parse(arg.Split('|')[0]), arg.Contains("|") ? arg.Substring(arg.IndexOf('|') + 1) : null, detail); break;
                 case "kicked": yield return ClientKicked(arg, detail); break;
+                case "guests-upto": yield return GuestsUpTo(int.Parse(arg), detail); break;
+                case "count": yield return ClientCount(int.Parse(arg), detail); break;
+                case "who-local": ClientWhoLocal(int.Parse(arg), detail); break;
+                case "job-state": yield return ClientJobState(detail); break;
+                case "dismiss": yield return ClientDismiss(detail); break;
+                case "box-foreign": { var a = arg.Split('|'); yield return ClientBoxForeign(uint.Parse(a[0]), uint.Parse(a[1]), detail); break; }
+                case "guest-kicked": yield return ClientGuestKicked(uint.Parse(arg.Split('|')[0]), arg.Substring(arg.IndexOf('|') + 1), detail); break;
+                case "self-drop": yield return ClientSelfDrop(detail); break;
+                case "drop-one": yield return ClientDropOne(detail); break;
+                case "try-guest": yield return ClientTryGuest(float.Parse(arg), detail); break;
+                case "info": ClientInfo(detail); break;
                 case "phonebox-find": ClientFindBox(detail); break;
-                case "phonebox-first": yield return ClientBoxFirst(uint.Parse(arg), detail); break;
-                case "phonebox-again": { var a = arg.Split('|'); yield return ClientBoxAgain(uint.Parse(a[0]), uint.Parse(a[1]), detail); break; }
+                case "phonebox-first": { var a = arg.Split('|'); yield return ClientBoxFirst(uint.Parse(a[0]), a.Length > 1 ? int.Parse(a[1]) : 0, detail); break; }
+                case "phonebox-again": { var a = arg.Split('|'); yield return ClientBoxAgain(uint.Parse(a[0]), uint.Parse(a[1]), a.Length > 2 ? int.Parse(a[2]) : 0, detail); break; }
                 case "travel": yield return ClientTravel(arg, detail); break;
                 case "banned": yield return ClientBanned(arg, detail); break;
                 case "cm-loaded": StepData(Chainloader.PluginInfos.ContainsKey(CheatsMenuGuid) ? "1" : "0"); break;
@@ -780,6 +1360,15 @@ namespace HostToolsNetTest
             return unlocked != null && unlocked.Count > 0 ? "ClientSpawnVehicle (no display)" : "ClientSpawnVehicle with one of the box's vehicles (none unlocked in this save)";
         }
 
+        private static string RequestDirect(TelephoneBox box, PlayerController pc)
+        {
+            var unlocked = box.GetUnlockedVehicles(pc);
+            var v = unlocked != null && unlocked.Count > 0 ? unlocked[0] : AnyVehicle(box);
+            if (v == null) return null;
+            box.ClientSpawnVehicle(v, pc);
+            return unlocked != null && unlocked.Count > 0 ? "ClientSpawnVehicle" : "ClientSpawnVehicle with one of the box's vehicles (none unlocked in this save)";
+        }
+
         private static VehicleAssetReference AnyVehicle(TelephoneBox box)
         {
             var data = AccessTools.Field(typeof(TelephoneBox), "avaliableVehiclesData")?.GetValue(box) as VehiclesScriptableObject;
@@ -805,9 +1394,9 @@ namespace HostToolsNetTest
             detail($"phone box {id}, {Vector3.Distance(box.transform.position, at):F0} m away");
         }
 
-        private IEnumerator ClientBoxFirst(uint boxId, Action<string> detail)
+        private IEnumerator ClientBoxFirst(uint boxId, int index, Action<string> detail)
         {
-            var pc = LocalPc(0);
+            var pc = LocalPc(index);
             var box = FindBox(boxId);
             if (!box || !pc) { Check("client: the phone box and this player", false, $"box {boxId}"); yield break; }
             var act = box.GetActionEnterExitInteract();
@@ -818,7 +1407,8 @@ namespace HostToolsNetTest
             Check("client: the game's enter request seats this player in the phone box", o.Ok, $"{o.Seconds:F1} s");
             if (!o.Ok) yield break;
             yield return Wait(1.5f);   // the box opens its vehicle display
-            string how = RequestVehicle(box, pc);
+            // A guest never uses the display (it may be another player's); the server doesn't check unlocks.
+            string how = index == 0 ? RequestVehicle(box, pc) : RequestDirect(box, pc);
             Info($"client: first vehicle request: {how ?? "nothing to ask for"}");
             if (how == null) { Check("client: there's a vehicle to ask for", false); yield break; }
             PlayerVehicle got = null;
@@ -830,9 +1420,10 @@ namespace HostToolsNetTest
             detail($"{how}; vehicle {(got ? got.networkObject.GetNetworkID().ToString() : "none")}");
         }
 
-        private IEnumerator ClientBoxAgain(uint boxId, uint vehId, Action<string> detail)
+        private IEnumerator ClientBoxAgain(uint boxId, uint vehId, int index, Action<string> detail)
         {
-            var pc = LocalPc(0);
+            var pc = LocalPc(index);
+            string who = index == 0 ? "" : "guest's ";
             var box = FindBox(boxId);
             if (!box || !pc) { Check("client: the phone box and this player", false, $"box {boxId}"); yield break; }
             var act = box.GetActionEnterExitInteract();
@@ -845,16 +1436,16 @@ namespace HostToolsNetTest
             if (!o.Ok) yield break;
             yield return Wait(1.5f);
             float t = Now;
-            string how = RequestVehicle(box, pc);
+            string how = index == 0 ? RequestVehicle(box, pc) : RequestDirect(box, pc);
             Info($"client: second vehicle request: {how ?? "nothing to ask for"}");
             var b = new Outcome();
             yield return Until(() => BannerAt(x => x.StartsWith(WaitBanner, StringComparison.Ordinal), t) >= 0f, 10f, b);
-            Check("client: the second request is refused with the wait banner", b.Ok, BannersSince(t));
+            Check(index == 0 ? "client: the second request is refused with the wait banner" : "client: the guest's second request within its wait gets the wait banner", b.Ok, BannersSince(t));
             var e = new Outcome();
             yield return Until(() => act.GetDriverController() != pc && !Seated(pc), 10f, e);
-            Check("client: and it's let out of the phone box, not left sitting in it", e.Ok, $"{e.Seconds:F1} s; seated {Seated(pc)}");
+            Check(index == 0 ? "client: and it's let out of the phone box, not left sitting in it" : $"client: the {who}player is let out of the phone box", e.Ok, $"{e.Seconds:F1} s; seated {Seated(pc)}");
             yield return Wait(6f);   // a spawn takes a second or two
-            Check("client: no new vehicle: the first is still there and this player isn't in one", FindVehicle(vehId) != null && VehicleOf(pc) == null,
+            Check(index == 0 ? "client: no new vehicle: the first is still there and this player isn't in one" : "client: the guest gets no new vehicle", FindVehicle(vehId) != null && VehicleOf(pc) == null,
                 $"vehicle {vehId} {(FindVehicle(vehId) != null ? "there" : "gone")}; in a vehicle {VehicleOf(pc) != null}");
             yield return Shot("client-phonebox-again");
             detail(BannersSince(t));
@@ -994,6 +1585,163 @@ namespace HostToolsNetTest
             Info($"client: 'spawn {name}' replied: {Cut(reply, 600)}");
             StepData(Cut(reply, 400));
             detail($"spawn {name}");
+        }
+
+        // ================================================================== client, cases 9-12
+
+        private IEnumerator GuestsUpTo(int n, Action<string> detail)
+        {
+            while (LocalPcs().Count < n)
+            {
+                var r = new Outcome();
+                yield return JoinLocalPlayer(r);
+                if (!r.Ok) break;
+                yield return Wait(2f);
+            }
+            Check($"client: {n} local players", LocalPcs().Count == n, $"{LocalPcs().Count}");
+            detail($"{LocalPcs().Count} local players, {Net.Players.Count} in all");
+        }
+
+        private IEnumerator ClientCount(int want, Action<string> detail)
+        {
+            var o = new Outcome();
+            yield return Until(() => Net.Players.Count == want, 10f, o);
+            Check($"client: {want} players in the session, its own 4 still here", o.Ok && LocalPcs().Count == 4, $"{Net.Players.Count} in all, {LocalPcs().Count} local");
+            detail($"{Net.Players.Count} in all");
+        }
+
+        private static void ClientWhoLocal(int index, Action<string> detail)
+        {
+            var pc = LocalPc(index);
+            Check($"client: a local player {index}", pc);
+            if (!pc) return;
+            StepData(NetId(pc).ToString());
+            detail($"{pc.GetPlayerName()} {NetId(pc)}");
+        }
+
+        private IEnumerator ClientJobState(Action<string> detail)
+        {
+            yield return Wait(1f);
+            var list = LocalPcs().Select(pc => $"{NetId(pc)}:{pc.GetPlayerName()}:{(pc.GetPlayerControllerEmployment()?.GetActiveJob() != null ? 1 : 0)}").ToList();
+            StepData(string.Join(",", list));
+            yield return Shot("client-job-7");
+            detail(string.Join(", ", list));
+        }
+
+        private IEnumerator ClientDismiss(Action<string> detail)
+        {
+            int clicked = 0;
+            foreach (var pc in LocalPcs())
+            {
+                yield return LeaveSeat(pc);
+                if (BasicPrompt(pc) && BasicPrompt(pc).IsShowing()) { yield return ClickPrompt(pc, 0); clicked++; }
+            }
+            detail($"{clicked} prompts closed");
+        }
+
+        private IEnumerator ClientBoxForeign(uint boxId, uint netId, Action<string> detail)
+        {
+            var box = FindBox(boxId);
+            var pc = UnitySingleton<GameInstance>.Instance.GetPlayerControllerByNetworkID(netId);
+            if (!box || !pc) { Check("client: the phone box and the other PC's player", false, $"box {boxId}, player {netId}"); yield break; }
+            var v = AnyVehicle(box);
+            if (v == null) v = box.GetUnlockedVehicles(LocalPc(0))?.FirstOrDefault();
+            if (v == null) { Check("client: there's a vehicle to ask for", false); yield break; }
+            box.ClientSpawnVehicle(v, pc);
+            yield return Wait(1f);
+            StepData("sent");
+            detail($"asked for {pc.GetPlayerName()}");
+        }
+
+        private IEnumerator ClientGuestKicked(uint netId, string message, Action<string> detail)
+        {
+            float t0 = Now;
+            Check("client: the guest to be kicked is here", LocalPcs().Any(p => NetId(p) == netId), $"{netId}");
+            // Gone: its controller and its camera (the kit's join counts both).
+            var gone = new Outcome();
+            yield return Until(() => !LocalPcs().Any(p => NetId(p) == netId) && LocalCameras().Count == LocalPcs().Count, 60f, gone);
+            float goneAt = Now;
+            float bannerAt = BannerAt(message, t0);
+            var r = new Outcome();
+            if (gone.Ok) yield return JoinLocalPlayer(r);
+            float back = Now - goneAt;
+            Check("client: the window kick's message shows on this PC before the guest leaves", bannerAt >= 0f && goneAt - bannerAt >= 2f,
+                BannersSince(t0));
+            Check("client: no 'kicked' screen (only a guest left)", !KickedShowing(), KickedText() ?? "");
+            Check("client: the guest rejoins at once", gone.Ok && r.Ok && LocalPcs().Count == 4, $"{LocalPcs().Count} local players");
+            string s = $"banner {(bannerAt >= 0f ? $"+{bannerAt - t0:F1} s" : "none")}, gone +{goneAt - t0:F1} s, back after {back:F1} s";
+            Observe("12.1: the time to rejoin: " + s);
+            StepData(s);
+            detail(s);
+        }
+
+        private IEnumerator ClientSelfDrop(Action<string> detail)
+        {
+            var pc = LocalPcs().OrderByDescending(p => p.GetLocalPlayerid()).FirstOrDefault();
+            float t0 = Now;
+            var o = new Outcome();
+            yield return DropLocalPlayer(o, pc);
+            Check("client: the drop-out goes", o.Ok, $"{LocalPcs().Count} local players");
+            float gone = Now - t0;
+            var r = new Outcome();
+            yield return JoinLocalPlayer(r);
+            Check("client: the guest rejoins at once", r.Ok && LocalPcs().Count == 4, $"{LocalPcs().Count} local players");
+            string s = $"drop-out {gone:F1} s, back after {r.Seconds:F1} s";
+            Observe("12.2: " + s);
+            StepData(s);
+            detail(s);
+        }
+
+        private IEnumerator ClientDropOne(Action<string> detail)
+        {
+            var pc = LocalPcs().OrderByDescending(p => p.GetLocalPlayerid()).FirstOrDefault();
+            var o = new Outcome();
+            yield return DropLocalPlayer(o, pc);
+            Check("client: a split-screen guest drops out", o.Ok, $"{LocalPcs().Count} local players");
+            detail($"{LocalPcs().Count} local players");
+        }
+
+        private static int ClientServerNumber() => HawkNetworkManager.DefaultInstance.GetServerInformation().maxPlayers;
+
+        private void ClientInfo(Action<string> detail)
+        {
+            StepData(ClientServerNumber().ToString());
+            detail($"the game's split-screen number {ClientServerNumber()}");
+        }
+
+        // The kit's SplitScreen.RequestJoin without any check: a refusal is an expected answer here.
+        private IEnumerator TryJoinGuest(Outcome o, float wait)
+        {
+            o.Ok = false;
+            var lpm = UnitySingleton<LocalPlayerManager>.Instance;
+            int id = (int)AccessTools.Method(typeof(LocalPlayerManager), "GetAvaliableLocalId").Invoke(lpm, null);
+            var rp = id > 0 ? Rewired.ReInput.players.GetPlayer(id) : null;
+            if (rp == null) { o.Detail = $"no free local id ({id})"; Check("client: a free local id and its Rewired player", false, o.Detail); yield break; }
+            PlatformInstance.Instance.SetRewiredPlayerByLocalID(id, rp);
+            int last = SaveGameManager.Instance.GetLastSelectedPlayerSlot();
+            var select = (Dictionary<int, int>)AccessTools.Field(typeof(LocalPlayerManager), "LocalPlayerPlayerSelect").GetValue(null);
+            select[id] = last == 0 ? 1 : 0;
+            bool joinable = HawkNetworkManager.DefaultInstance.IsJoinable();
+            int before = LocalPcs().Count;
+            AccessTools.Method(typeof(LocalPlayerManager), "ClientRequestLocalPlayerJoin").Invoke(lpm, new object[] { rp });
+            var got = new Outcome();
+            yield return Until(() => LocalPcs().Count > before, wait, got);
+            o.Ok = got.Ok;
+            o.Detail = $"info {ClientServerNumber()}, id {id}, joinable(client) {joinable}";
+        }
+
+        private IEnumerator ClientTryGuest(float wait, Action<string> detail)
+        {
+            float t0 = Now;
+            bool joinable = HawkNetworkManager.DefaultInstance.IsJoinable();
+            var o = new Outcome();
+            yield return TryJoinGuest(o, wait);
+            if (o.Ok) yield return Wait(3f);
+            float at = BannerAt(x => x == ClosedBanner || x.StartsWith(FullBanner, StringComparison.Ordinal), t0);
+            string s = $"{(o.Ok ? "joined" : "refused")}, info {ClientServerNumber()}, client joinable {joinable}, banner {(at >= 0f ? $"+{at - t0:F1} s" : "none")}";
+            Info($"client: try a guest: {s} ({o.Detail}); banners {BannersSince(t0)}");
+            StepData(s);
+            detail(s);
         }
     }
 }
