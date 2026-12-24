@@ -21,7 +21,9 @@ pkg=(); [ -n "${TOOLKIT_DEV:-}" ] && pkg=(-p:ToolkitVersion="$TOOLKIT_DEV")
 
 (cd "$repo" && dotnet build HostTools/HostTools.csproj -c Release ${pkg[@]+"${pkg[@]}"}) > /tmp/hosttools-build.log 2>&1 \
   || { echo "Host Tools build failed, see /tmp/hosttools-build.log" >&2; exit 1; }
-(cd "$repo" && dotnet build HostToolsSelfTest/HostToolsSelfTest.csproj -c Release -p:WobblyLifeDir="$GAME_REF_COPY" -p:ToolkitDll="$tk" -p:KitDll="$kit") > /tmp/hosttools-selftest-build.log 2>&1 \
+# The SDK builds from Wobbly Life_Data when a copy has both folders; the self-test needs the Crossplay exe's game files.
+ref=$(mktemp -d); ln -s "$GAME_REF_COPY/Wobbly Life_EOS_Data" "$ref/Wobbly Life_EOS_Data"
+(cd "$repo" && dotnet build HostToolsSelfTest/HostToolsSelfTest.csproj -c Release -f net472 -p:WobblyLifeDir="$ref" -p:KitDll="$kit" ${pkg[@]+"${pkg[@]}"}) > /tmp/hosttools-selftest-build.log 2>&1 \
   || { echo "Self-test build failed, see /tmp/hosttools-selftest-build.log" >&2; exit 1; }
 
 cd "$(dirname "$WIN_RUNNER")"

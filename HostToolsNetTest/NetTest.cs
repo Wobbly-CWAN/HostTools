@@ -1,4 +1,4 @@
-// HostToolsNetTest: Host Tools between two PCs, on the testing kit's network mode over direct IP (the game's Lite transport).
+// HostToolsNetTest: Host Tools between two PCs, on the testing kit's network mode, over direct IP (the game's Lite transport) or EOS.
 // The host (desktop) runs Host Tools and this test; the client (laptop) runs this test only, no Host Tools, so it stays a
 // vanilla client as far as Host Tools goes. Never released.
 //
@@ -10,6 +10,9 @@
 //   7 and 8, only with Cheats Menu on both PCs: locks and the travel rule against it, its spawn during the phone-box wait
 //   9 big lobby (7 players)   10 a 4-player job   11 phone box with guests   12 kicks and rejoins in a big lobby
 //   (9-12 run between 5 and 6)
+//   13 edition extras (both editions; run last): Host Tools' log, the EOS session, the live cap, the time and weather locks,
+//   close joins
+// On a Game Pass host: 3a expects Unavailable, 7-12 are skipped.
 // then the kit's leave. Kick and ban leave and rejoin inside one client step: the kit fails a client that drops its
 // connection between steps.
 //
@@ -22,9 +25,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using BepInEx;
-using BepInEx.Bootstrap;
 using BepInEx.Configuration;
-using HarmonyLib;
 using HawkNetworking;
 using IngameDebugConsole;
 using ModdingToolkit;
@@ -44,6 +45,7 @@ namespace HostToolsNetTest
         public const string Guid = "cwan.hosttools.nettest";
         public const string ModGuid = "cwan.hosttools";
         private const int Cap = 8;
+        private const string TestLobby = "Host Tools test lobby";
 
         protected override bool AutoPatch => false;
         protected override float SectionLimit => 600f;
@@ -64,10 +66,15 @@ namespace HostToolsNetTest
         private readonly List<string> _events = new List<string>();
         private Action _unwatch;
         private string _clientIp;
+        // The client's PC as Host Tools names it, "DirectIp:<address>" over direct IP.
+        // TODO(0.6.0, plan 8.2): over EOS a client step "my-id" returns ModPlatformId.From(local.Platform, local.PlatformId).Key and
+        // the host stores it here (HostBeforeJoin's first step after the join, or the start of case 1). Until then the ID checks,
+        // and the ban case (HostSide's "DirectIp" calls), hold over direct IP only.
+        private string _clientKey;
 
         public NetTest()
         {
-            _only = BindConfig("NetTest", "Only", "", "Run only these cases (comma-separated numbers 1-12; empty: all). Later cases expect the earlier ones' state, so pick from the start.");
+            _only = BindConfig("NetTest", "Only", "", "Run only these cases (comma-separated numbers 1-13; empty: all). Later cases expect the earlier ones' state, so pick from the start.");
         }
 
         protected override IEnumerator WorldChecks() { yield break; }   // network mode only
@@ -82,24 +89,26 @@ namespace HostToolsNetTest
 
         protected override void BeforeWorld()
         {
-            Application.logMessageReceived += OnLog;
+            Edition.HookUnityLog(OnLog);
             StartCoroutine(WatchBanners());
-            bool here = Chainloader.PluginInfos.TryGetValue(ModGuid, out var pi) && pi.Instance != null;
+            var mod = PluginInstance(ModGuid) as BaseUnityPlugin;
+            bool here = mod != null;
             if (!IsNetHost)
             {
                 Check("client: Host Tools isn't installed here (a vanilla client as far as Host Tools goes)", !here);
                 return;
             }
-            Check("host: Host Tools is loaded", here, here ? pi.Metadata.Version.ToString() : "");
+            Check("host: Host Tools is loaded", here, here ? mod.Info.Metadata.Version.ToString() : "");
             if (!here) return;
-            _cfg = pi.Instance.Config;
+            _cfg = mod.Config;
             Check("host: Host Tools reports API version 1", HostSide.ApiVersion() == 1, HostSide.ApiVersion().ToString());
-            foreach (var g in ModPatches.Of(pi.Instance)) Check($"host: patch group '{g.Name}' is on", g.Active, g.Error ?? "");
+            foreach (var g in ModPatches.Of(mod)) Check($"host: patch group '{g.Name}' is on", g.Active, g.Error ?? "");
             try { BackUpHostToolsFiles(); }
             catch (Exception e) { Check("host: bans.json and the audit log are backed up", false, e.Message); return; }   // no case runs without the backup
             // Before hosting: the cap prefix and the session start read these.
             Set("Dev", "TreatEveryHostAsCustom", true);
             Set("Server", "MaxPlayers", Cap);
+            Set("Server", "LobbyName", TestLobby);
             Set("Rules", "TravelStaffOnly", false);
             Set("Announce", "Repeat", false);   // no banner from a timer during the banner checks
             Set("World", "LockTime", false);
@@ -181,6 +190,8 @@ namespace HostToolsNetTest
 
         // ================================================================== helpers, both machines
 
+        internal static object LoadedPlugin(string guid) => PluginInstance(guid);
+
         private static void OnLog(string msg, string trace, LogType type)
         {
             if (msg == null) return;
@@ -227,7 +238,7 @@ namespace HostToolsNetTest
 
         private static string CurrentBanner()
         {
-            foreach (var p in FindObjectsOfType<UINotificationPrompt>())
+            foreach (var p in UnityEngine.Object.FindObjectsOfType<UINotificationPrompt>())
             {
                 if (!p || !p.isActiveAndEnabled) continue;
                 var t = p.GetComponentInChildren<TMP_Text>(true);
@@ -253,12 +264,12 @@ namespace HostToolsNetTest
         }
 
         private static List<string> ActiveTexts() =>
-            FindObjectsOfType<TMP_Text>().Where(t => t && t.isActiveAndEnabled).Select(t => t.GetParsedText()).Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
+            UnityEngine.Object.FindObjectsOfType<TMP_Text>().Where(t => t && t.isActiveAndEnabled).Select(t => t.GetParsedText()).Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
 
         /// <summary>The game's "kicked" screen (a generic prompt; "You were kicked" on an English game) is up.</summary>
         private static string KickedText()
         {
-            var hits = FindObjectsOfType<TMP_Text>().Where(t => t && t.isActiveAndEnabled && !t.GetComponentInParent<UINotificationPrompt>())
+            var hits = UnityEngine.Object.FindObjectsOfType<TMP_Text>().Where(t => t && t.isActiveAndEnabled && !t.GetComponentInParent<UINotificationPrompt>())
                 .Select(t => t.GetParsedText()).Where(t => t != null && t.IndexOf("kick", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
             return hits.Count > 0 ? string.Join(" | ", hits) : null;
         }
@@ -303,11 +314,6 @@ namespace HostToolsNetTest
         private static string Cut(string s, int n) => s == null ? "" : s.Length <= n ? s.Replace('\n', '|') : s.Substring(0, n).Replace('\n', '|') + "...";
 
         private static float Now => Time.realtimeSinceStartup;
-
-        /// <summary>How many of Host Tools' close-joins handles are in the game's joinable set (a private field).</summary>
-        private static int OurHandles(HawkNetworkManager hn) =>
-            hn != null && AccessTools.Field(typeof(HawkNetworkManager), "joinableLockHandles")?.GetValue(hn) is HashSet<object> set
-                ? set.Count(h => h != null && h.GetType().FullName == "HostTools.JoinHandle") : -1;
 
         private static ModPlayer HostPlayer => Net.LocalPlayers.OrderBy(p => p.LocalIndex).FirstOrDefault();
     }

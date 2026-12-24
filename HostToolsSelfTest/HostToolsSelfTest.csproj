@@ -1,41 +1,31 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <!-- In-game self-test for Host Tools: hosts a real friends-only online game on one PC and checks the host side. Never released.
-       Build: dotnet build HostToolsSelfTest -c Release -p:WobblyLifeDir=<a game 1.2 copy with Wobbly Life_EOS_Data>
-       (build HostTools first; the toolkit and the test kit default to the linked local-feed/, see the README). -->
+<Project Sdk="WobblyCWAN.Sdk/0.2.0">
+  <!-- In-game self-test for Host Tools, for both editions: hosts a real friends-only online game on one PC and checks the host
+       side. Never released.
+       Build: dotnet build HostToolsSelfTest -c Release -p:KitDir=<ModdingToolkit/src/ModdingToolkit.Testing/bin/Release>
+       (build HostTools first). The Steam edition needs the Crossplay exe's game files (EOSSessionManager; the GameLibs package
+       is the Steam exe's): add -p:WobblyLifeDir=<a folder holding only Wobbly Life_EOS_Data, a link is enough>. -->
   <PropertyGroup>
-    <TargetFramework>net472</TargetFramework>
-    <LangVersion>latest</LangVersion>
     <AssemblyName>HostToolsSelfTest</AssemblyName>
     <RootNamespace>HostToolsSelfTest</RootNamespace>
     <Product>HostToolsSelfTest</Product>
     <Version>0.0.1</Version>
+    <BepInExPluginGuid>cwan.hosttools.selftest</BepInExPluginGuid>
     <Nullable>disable</Nullable>
     <NoWarn>$(NoWarn);BepInEx001</NoWarn>
-    <!-- Game files to compile against (read only), the Crossplay exe's, so the EOS session checks compile; they only run there. -->
-    <GameManaged>$(WobblyLifeDir)/Wobbly Life_EOS_Data/Managed</GameManaged>
-    <ToolkitDll Condition="'$(ToolkitDll)' == ''">$(MSBuildThisFileDirectory)../local-feed/ModdingToolkit-dc3aa7c-game.dll</ToolkitDll>
-    <KitDll Condition="'$(KitDll)' == ''">$(MSBuildThisFileDirectory)../local-feed/ModdingToolkit.Testing-dc3aa7c.dll</KitDll>
-    <HostToolsDll Condition="'$(HostToolsDll)' == ''">$(MSBuildThisFileDirectory)../HostTools/bin/Release/net472/HostTools.dll</HostToolsDll>
+    <ToolkitVersion>0.5.0</ToolkitVersion>
+    <!-- The self-test kit, this edition's build: <KitDir>/net472 or <KitDir>/net6.0. -->
+    <KitDll Condition="'$(KitDir)' != ''">$(KitDir)/$(TargetFramework)/ModdingToolkit.Testing.dll</KitDll>
+    <HostToolsDll Condition="'$(HostToolsDll)' == ''">$(MSBuildThisFileDirectory)../HostTools/bin/Release/$(TargetFramework)/HostTools.dll</HostToolsDll>
   </PropertyGroup>
 
-  <Target Name="NeedGameDir" BeforeTargets="ResolveAssemblyReferences" Condition="'$(WobblyLifeDir)' == ''">
-    <Error Text="Pass -p:WobblyLifeDir=&lt;game copy&gt; (a game 1.2 copy with Wobbly Life_EOS_Data)." />
+  <Target Name="NeedKit" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(KitDll)' == ''" Text="Pass -p:KitDir=&lt;ModdingToolkit/src/ModdingToolkit.Testing/bin/Release&gt; (or -p:KitDll=&lt;one kit DLL&gt; with -f)." />
+    <Error Condition="'$(KitDll)' != '' And !Exists('$(KitDll)')" Text="No test kit for $(TargetFramework) at $(KitDll): build ModdingToolkit/src/ModdingToolkit.Testing in Release." />
   </Target>
 
   <ItemGroup>
-    <PackageReference Include="BepInEx.Core" Version="5.4.21" />
-    <PackageReference Include="UnityEngine.Modules" Version="2022.3.62" IncludeAssets="compile" />
-    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
-    <PackageReference Include="BepInEx.AssemblyPublicizer.MSBuild" Version="0.4.3" PrivateAssets="all" ExcludeAssets="runtime" />
-    <Reference Include="ModdingToolkit" HintPath="$(ToolkitDll)" Private="false" />
     <Reference Include="ModdingToolkit.Testing" HintPath="$(KitDll)" Private="false" />
     <Reference Include="HostTools" HintPath="$(HostToolsDll)" Private="false" />
-    <Reference Include="Game" HintPath="$(GameManaged)/Game.dll" Private="false" Publicize="true" />
-    <Reference Include="Utils" HintPath="$(GameManaged)/Utils.dll" Private="false" Publicize="true" />
-    <Reference Include="HawkNetworking" HintPath="$(GameManaged)/HawkNetworking.dll" Private="false" Publicize="true" />
-    <Reference Include="EOS" HintPath="$(GameManaged)/EOS.dll" Private="false" Publicize="true" />
-    <Reference Include="IngameDebugConsole.Runtime" HintPath="$(GameManaged)/IngameDebugConsole.Runtime.dll" Private="false" Publicize="true" />
-    <Reference Include="Unity.TextMeshPro" HintPath="$(GameManaged)/Unity.TextMeshPro.dll" Private="false" />
-    <Reference Include="UnityEngine.UI" HintPath="$(GameManaged)/UnityEngine.UI.dll" Private="false" />
+    <GameReference Include="Game;Utils;HawkNetworking;EOS;IngameDebugConsole.Runtime;Unity.TextMeshPro;UnityEngine.UI" />
   </ItemGroup>
 </Project>

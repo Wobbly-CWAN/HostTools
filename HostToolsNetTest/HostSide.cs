@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using BepInEx;
 
 namespace HostToolsNetTest
 {
@@ -35,6 +36,11 @@ namespace HostToolsNetTest
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static void Unban(string ip) => HostTools.Api.Unban("DirectIp", ip, "nettest restore");
 
+        /// <summary>Kicks only that split-screen guest through the public API; returns the result's name.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static string KickGuest(ModdingToolkit.ModPlayer p, string reason) =>
+            HostTools.Api.Kick(p, HostTools.Api.KickScope.Player, reason, by: "nettest").ToString();
+
         /// <summary>Logs PlayerKicked and PlayerBanned into <paramref name="log"/> ("kicked|platform:id|reason|by"); returns the unsubscribe.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static Action WatchEvents(List<string> log)
@@ -59,6 +65,6 @@ namespace HostToolsNetTest
         /// <summary>How often Host Tools' own catch block for <paramref name="what"/> has swallowed an exception.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static int CaughtFailures(string what) =>
-            ModdingToolkit.ModSafe.FailureCount(BepInEx.Bootstrap.Chainloader.PluginInfos[NetTest.ModGuid].Instance, what);
+            ModdingToolkit.ModSafe.FailureCount((BaseUnityPlugin)NetTest.LoadedPlugin(NetTest.ModGuid), what);
     }
 }

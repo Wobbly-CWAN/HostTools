@@ -98,9 +98,9 @@ HostToolsSelfTest/run.sh eos      # Wobbly Life_EOS.exe (Crossplay)
 HostToolsSelfTest/run.sh steam    # Wobbly Life.exe
 ```
 
-It builds both projects, deploys the toolkit, the test kit, Host Tools and the test to the laptop's test copy, runs the game until the `RESULT` line, and puts the copy back. The test's own build needs `-p:WobblyLifeDir=<a game copy with Wobbly Life_EOS_Data>`; the toolkit and kit DLLs default to `local-feed/` (the 0.4.10 release DLL and the test kit built from tag v0.4.10 (`ModdingToolkit-dc3aa7c-game.dll`, `ModdingToolkit.Testing-dc3aa7c.dll`); `TK=` and `KIT=` override them). `TOOLKIT_DEV=<version>` builds Host Tools against another toolkit version.
+It builds both projects, deploys the toolkit, the test kit, Host Tools and the test to the laptop's test copy, runs the game until the `RESULT` line, and puts the copy back. Both tests build for both editions, like the mod, with `-p:KitDir=<ModdingToolkit/src/ModdingToolkit.Testing/bin/Release>`; their Steam edition also needs `-p:WobblyLifeDir=<a folder holding only Wobbly Life_EOS_Data, a link is enough>`. The toolkit and kit DLLs the run deploys default to `local-feed/` (the 0.4.10 release DLL and the test kit built from tag v0.4.10 (`ModdingToolkit-dc3aa7c-game.dll`, `ModdingToolkit.Testing-dc3aa7c.dll`); `TK=` and `KIT=` override them). `TOOLKIT_DEV=<version>` builds Host Tools against another toolkit version.
 
-**Desktop.** The same test runs on a Linux PC under Proton with the toolkit's `tools/selftest/run.sh`, from the ModdingToolkit repo, with Steam logged on. Build Host Tools and the test first (`HostToolsSelfTest.csproj` with the same `-p:ToolkitDll` and `-p:KitDll` as the two DLLs deployed here). Run it once for `"Wobbly Life_EOS.exe"` and once for `"Wobbly Life.exe"`:
+**Desktop.** The same test runs on a Linux PC under Proton with the toolkit's `tools/selftest/run.sh`, from the ModdingToolkit repo, with Steam logged on. Build Host Tools and the test first (`HostToolsSelfTest.csproj` with `-f net472` and `-p:KitDll` set to the kit DLL deployed here). Run it once for `"Wobbly Life_EOS.exe"` and once for `"Wobbly Life.exe"`:
 
 ```
 flock -o /tmp/wobbly-life-selftest.lock env LOCK=/tmp/wobbly-life-selftest.hosttools-inner.lock \
@@ -112,7 +112,7 @@ The outer `flock` queues behind other game runs on the same PC; the runner gets 
 
 ### Two-PC test
 
-`HostToolsNetTest/` is the same idea between two PCs, on the testing kit's network mode over direct IP (Steam exe): the host runs Host Tools and the test, the client runs the test only, so it stays a vanilla client as far as Host Tools goes. The host drives Host Tools through its console and Server menu; the client does what a player does and reads its own screen. In order:
+`HostToolsNetTest/` is the same idea between two PCs, on the testing kit's network mode over direct IP (Steam exe) or EOS (the Crossplay exe and Game Pass): the host runs Host Tools and the test, the client runs the test only, so it stays a vanilla client as far as Host Tools goes. The host drives Host Tools through its console and Server menu; the client does what a player does and reads its own screen. In order:
 
 1. Cap 8; the client joins with 3 split-screen guests (5 players). Close joins (Server menu; the console has no command for it), and the console's `config ... Server.MaxPlayers 5` closing the full lobby; both open again.
 2. `players`: all 5 grouped in 2 PCs, guests marked, one DirectIp ID (the client's address) for the client's 4 players.
@@ -130,12 +130,16 @@ Cases 9 to 12 are a big lobby of 7 players (the host's 3, the client's 4):
 
 They run between 5 and 6 (6 stays the last of the Steam cases).
 
+13. Edition extras, run last: Host Tools' log has no refused or switched-off line, the session as the browser sees it (EOS), the live cap, the time and weather locks, close joins.
+
+On a Game Pass host, 3 expects `Unavailable` for the one-guest kick, and 7 to 12 are skipped. Over EOS the ID checks and the ban case don't work yet (they wait for toolkit 0.6.0).
+
 Cases 7 and 8 test Host Tools against Cheats Menu (its locks and travel rule, and a Cheats Menu spawn during the phone-box wait). They run only with Cheats Menu on both PCs (`Only = 7,8`; without it they log SKIP).
 
 It backs up and restores bans.json and audit.log and puts back every setting it changes. Build, then run from the ModdingToolkit repo with its `tools/selftest/twopc.sh` (the host copy needs Steam running; the laptop is the client):
 
 ```
-dotnet build HostToolsNetTest/HostToolsNetTest.csproj -c Release -p:WobblyLifeDir=<a game 1.2 copy>
+dotnet build HostToolsNetTest/HostToolsNetTest.csproj -c Release -p:KitDir=<kit bin/Release> -p:WobblyLifeDir=<a folder with only Wobbly Life_EOS_Data>
 T=<repo>/HostToolsNetTest/bin/Release/net472/HostToolsNetTest.dll
 HOST_DLL=$T CLIENT_DLL=$T HOST_GUID=cwan.hosttools.nettest CLIENT_GUID=cwan.hosttools.nettest \
 HOST_TK=<toolkit dll> CLIENT_TK=<toolkit dll> HOST_KIT=<kit dll> CLIENT_KIT=<kit dll> \
