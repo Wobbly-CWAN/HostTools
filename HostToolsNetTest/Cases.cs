@@ -1489,7 +1489,7 @@ namespace HostToolsNetTest
         {
             if (NetOverEos)
             {
-                string code = NetInviteCode.Value.Trim().ToUpperInvariant();
+                string code = (EosInviteCode ?? NetInviteCode.Value).Trim().ToUpperInvariant();
                 Edition.SetActiveSlot(() => Edition.JoinByCode(code), SaveSlot.Value);
                 return;
             }

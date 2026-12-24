@@ -58,8 +58,9 @@ namespace HostToolsNetTest
             var t = typeof(HawkNetworkManager).Assembly.GetType("HawkNetworking.EOSNetworkManager");
             var m = HawkNetworkManager.DefaultInstance;
             if (t == null || m == null || !t.IsInstanceOfType(m)) throw new InvalidOperationException("the transport isn't an EOSNetworkManager");
-            t.GetMethod("JoinLobbyByInviteCode", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, new[] { typeof(string) }, null)
-                .Invoke(m, new object[] { code });
+            var join = t.GetMethod("JoinLobbyByInviteCode", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, new[] { typeof(string) }, null)
+                ?? throw new MissingMethodException("EOSNetworkManager", "JoinLobbyByInviteCode");
+            join.Invoke(m, new object[] { code });
         }
 
         internal static PlayerController Pc(ModPlayer p) => ModInterop.As<PlayerController>(p?.GameController);
