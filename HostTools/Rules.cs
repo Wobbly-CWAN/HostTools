@@ -15,6 +15,9 @@ namespace HostTools
     {
         internal static bool IsStaff(HawkConnection c) => c == null || c.Me || c.IsHost;
 
+        /// <summary>The sender of a guarded RPC.</summary>
+        internal static bool IsStaff(ModRpcCall c) => c.FromHost || c.FromThisMachine;
+
         /// <summary>For now the host's PC (its split-screen players included); the staff list is 1.1. Meaningful on the host only.</summary>
         internal static bool IsStaff(ModPlayer p) => p != null && p.IsLocal;
     }
@@ -126,7 +129,7 @@ namespace HostTools
     /// <summary>
     /// Trips between worlds (Space, the Arcade, and back) for staff only, when <see cref="Settings.TravelStaffOnly"/> is on. Any
     /// player can ask, after the game's own Yes/No; the host's <c>WobblySceneTransition.ServerRequestTransition</c> then asks
-    /// everyone. A refused request gets the same Declined reply as the game's busy branch (<c>WobblySceneTransition.cs:402-414</c>),
+    /// everyone. The request is checked by a <see cref="ModRpc"/> guard before the game's handler runs. A refused request gets the same Declined reply as the game's busy branch (<c>WobblySceneTransition.cs:402-414</c>),
     /// which replaces the requester's waiting prompt (game run 2), plus a banner on their machine with
     /// <see cref="Settings.TravelRefusedText"/>. The reply carries the game's own "Only the server can access this" (Arcade table,
     /// <c>Arcade_ModMachine_NonServer_Interact</c>), since a vanilla client can only show game strings, and a game string can't carry
@@ -134,22 +137,16 @@ namespace HostTools
     /// </summary>
     internal static class TravelRule
     {
-        internal static PatchGroup Patches;
-        private static System.Reflection.FieldInfo _replyRpc;
+        private static bool _noReplyLogged;
         private const string DeclineTable = "Arcade", DeclineKey = "Arcade_ModMachine_NonServer_Interact";
         private static LocalizedString _declineText;    // resolved once, on the first refusal
         private static bool _declineTried;
-        private static readonly Dictionary<HawkConnection, float> LastBanner = new Dictionary<HawkConnection, float>();
+        private static readonly Dictionary<uint, float> LastBanner = new Dictionary<uint, float>();
 
         internal static void Init(HostToolsPlugin plugin)
         {
-            Patches = ModPatches.Group(plugin, "Travel rule", g =>
-            {
-                var t = typeof(WobblySceneTransition);
-                _replyRpc = g.Field(t, "RPC_CLIENT_REQUEST_TRANSITION");
-                g.Harmony.Patch(g.Method(t, "ServerRequestTransition"), prefix: new HarmonyMethod(typeof(TravelRule), nameof(Prefix)));
-            });
-            if (!Patches.Active) HostToolsPlugin.L.LogWarning("The travel rule is off on this game version: " + Patches.Error);
+            if (!ModRpc.Guard<WobblySceneTransition>("ServerRequestTransition", Allow))
+                HostToolsPlugin.L.LogWarning("The travel rule is off on this game version.");
         }
 
         internal static void Reset() => LastBanner.Clear();
@@ -209,38 +206,38 @@ namespace HostTools
             return "fallback " + text;
         }
 
-        private static bool Prefix(WobblySceneTransition __instance, HawkNetReader reader, HawkRPCInfo info)
+        /// <summary>False refuses the request: the game's handler doesn't run.</summary>
+        private static bool Allow(WobblySceneTransition b, ModRpcCall call)
         {
             bool refusing = false;
             try
             {
-                if (!CustomSession.Active || !Settings.TravelStaffOnly.Value || Staff.IsStaff(info.sender)) return true;
-                // Refused: from here the original never runs, so reading the request is ours.
+                if (!CustomSession.Active || !Settings.TravelStaffOnly.Value || Staff.IsStaff(call)) return true;
+                // A guard that throws counts as allow, so once refusing, the catch below keeps refusing.
                 refusing = true;
-                var pc = UnitySingleton<GameInstance>.Instance.GetPlayerControllerByNetworkID(reader.ReadUInt32());
-                if (pc == null || pc.networkObject == null || pc.networkObject.GetOwner() != info.sender) return false;   // the game ignores these too
-                // A local made through Activator, never a field or a `new`: 0.9.6.5 has no such type, and this class must still load there.
-                var declined = (WobblySceneTransitionReason)Activator.CreateInstance(typeof(WobblySceneTransitionReason));
-                declined.reasonType = WobblySceneTransitionReasonType.Error;
-                declined.result = WobblySceneTransitionResultType.Declined;
-                var text = DeclineText();
-                declined.reason_MyPrompt.localizedString = text;
-                declined.reason_TheirPrompt.localizedString = text;
-                byte rpc = (byte)_replyRpc.GetValue(__instance);
-                __instance.networkObject.SendRPC(rpc, info.sender, pc.networkObject.GetNetworkID(), declined.SerializeNonAlloc());
-                if (!LastBanner.TryGetValue(info.sender, out var t) || Time.realtimeSinceStartup - t > 10f)
+                var pc = UnitySingleton<GameInstance>.Instance.GetPlayerControllerByNetworkID(call.Payload.ReadUInt32());
+                if (pc == null || pc.networkObject == null
+                    || !GameAccess.Same(pc.networkObject.GetOwner(), ModInterop.As<HawkConnection>(call.GameSender))) return false;   // the game ignores these too
+                int rpc = ModRpc.NumberOf(b, "ClientRequestTransition");
+                if (rpc >= 0) ModRpc.SendTo(b, (byte)rpc, call.SenderId, pc.networkObject.GetNetworkID(), GameAccess.DeclinedPayload(DeclineText()));
+                else if (!_noReplyLogged)
                 {
-                    LastBanner[info.sender] = Time.realtimeSinceStartup;
+                    _noReplyLogged = true;
+                    HostToolsPlugin.L.LogWarning("travel rule: can't send the decline reply");
+                }
+                if (!LastBanner.TryGetValue(call.SenderId, out var t) || Time.realtimeSinceStartup - t > 10f)
+                {
+                    LastBanner[call.SenderId] = Time.realtimeSinceStartup;
                     var who = Net.PlayerFor(pc);
                     if (who != null) ModNotify.Banner(HostToolsPlugin.Instance, who, Settings.TravelRefusedText.Value);
-                    AuditLog.Write("host", "trip declined", $"{pc.GetPlayerName()} {PlatformIds.Of(info.sender)}", "travel is for staff");
+                    AuditLog.Write("host", "trip declined", $"{pc.GetPlayerName()} {PlatformIds.Of(ModInterop.As<HawkConnection>(call.GameSender))}", "travel is for staff");
                 }
                 return false;
             }
             catch (Exception e)
             {
                 ModSafe.Report(HostToolsPlugin.Instance, "travel rule", e);
-                return !refusing;   // a half-read request would be misread by the original
+                return !refusing;
             }
         }
     }
@@ -252,48 +249,34 @@ namespace HostTools
     /// </summary>
     internal static class PhoneBoxRule
     {
-        internal static PatchGroup Patches;
-        private static System.Reflection.FieldInfo _readerBuffer;
         private static readonly Dictionary<uint, float> LastSpawn = new Dictionary<uint, float>();
 
         internal static void Init(HostToolsPlugin plugin)
         {
-            Patches = ModPatches.Group(plugin, "Phone box rule", g =>
-            {
-                _readerBuffer = g.Field(typeof(HawkNetReader), "m_Buffer");
-                _actionInteract = g.Field(typeof(TelephoneBox), "actionInteract");
-                g.Need(AccessTools.Field(typeof(HawkNetBuffer), "bitPosition"), "HawkNetBuffer.bitPosition");
-                g.Harmony.Patch(g.Method(typeof(TelephoneBox), "ServerSpawnVehicle"), prefix: new HarmonyMethod(typeof(PhoneBoxRule), nameof(Prefix)));
-            });
-            if (!Patches.Active) HostToolsPlugin.L.LogWarning("The phone box rule is off on this game version: " + Patches.Error);
+            if (!ModRpc.Guard<TelephoneBox>("ServerSpawnVehicle", Allow))
+                HostToolsPlugin.L.LogWarning("The phone box rule is off on this game version.");
         }
 
         internal static void Reset() => LastSpawn.Clear();
 
-        private static System.Reflection.FieldInfo _actionInteract;   // TelephoneBox.actionInteract (protected)
-
-        private static bool Prefix(TelephoneBox __instance, HawkNetReader reader, HawkRPCInfo info)
+        /// <summary>False refuses the request: the game's handler doesn't run.</summary>
+        private static bool Allow(TelephoneBox b, ModRpcCall call)
         {
             try
             {
                 if (!CustomSession.Active) return true;
-                // Peek at the player's network ID and put the read position back: the original reads the request itself.
-                var buffer = (HawkNetBuffer)_readerBuffer.GetValue(reader);
-                int pos = buffer.bitPosition;
-                uint netId;
-                try { netId = reader.ReadUInt32(); }
-                finally { buffer.bitPosition = pos; }
+                uint netId = call.Payload.ReadUInt32();
                 var pc = UnitySingleton<GameInstance>.Instance.GetPlayerControllerByNetworkID(netId);
                 if (pc == null || pc.networkObject == null) return true;   // the original returns at once
-                if (pc.networkObject.GetOwner() != info.sender)
+                if (!GameAccess.Same(pc.networkObject.GetOwner(), ModInterop.As<HawkConnection>(call.GameSender)))
                 {
-                    AuditLog.Write("host", "phone box refused", PlatformIds.Of(info.sender).ToString(), "asked for a vehicle for another machine's player " + pc.GetPlayerName());
+                    AuditLog.Write("host", "phone box refused", PlatformIds.Of(ModInterop.As<HawkConnection>(call.GameSender)).ToString(), "asked for a vehicle for another machine's player " + pc.GetPlayerName());
                     return false;
                 }
                 int wait = Settings.PhoneBoxCooldown.Value;
-                if (wait <= 0 || Staff.IsStaff(info.sender)) return true;
+                if (wait <= 0 || Staff.IsStaff(call)) return true;
                 // The game's own checks (TelephoneBox.cs:126-134): a request it would drop doesn't start the wait.
-                var box = _actionInteract?.GetValue(__instance) as ActionEnterExitInteract;
+                var box = b.actionInteract;
                 if (box == null || box.GetDriverController() != pc || !pc.GetPlayerControllerEmployment()) return true;
                 float now = Time.realtimeSinceStartup;
                 if (LastSpawn.TryGetValue(netId, out var last) && now - last < wait)
