@@ -116,6 +116,7 @@ namespace HostToolsEosTest
                     yield return Guard("kickpc with a message, then the rejoin", KickCase(), _rejoinWait.Value + 200f);
                     if (ClientPc() != null) yield return Guard("ban with a message, the refused join, unban, the rejoin", BanCase(), 3f * _rejoinWait.Value + 200f);
                     else Check("the client is in for the ban case", false, "it didn't come back after the kick");
+                    yield return Guard("audit hygiene", AuditHygiene(), 30f);
                 }
             }
             WriteDone();
@@ -131,8 +132,11 @@ namespace HostToolsEosTest
             Finish();
         }
 
+        private DateTime _runMark;
+
         private bool Setup()
         {
+            _runMark = DateTime.UtcNow.AddSeconds(-1);
             if (!Chainloader.PluginInfos.TryGetValue(ModGuid, out var pi) || pi.Instance == null) { Check("Host Tools is loaded", false); return false; }
             Check("Host Tools is loaded", true, pi.Metadata.Version.ToString());
             _cfg = pi.Instance.Config;
@@ -498,6 +502,22 @@ namespace HostToolsEosTest
                 && audit.Any(a => a.Action == "unban" && a.Target.Contains("Epic:" + _clientId)),
                 string.Join(" | ", audit.Select(a => a.ToString())));
             yield return Rejoin("after the unban", xuidUnbanFrom);
+        }
+
+        // ---------------------------------------------------------------- audit hygiene
+
+        private IEnumerator AuditHygiene()
+        {
+            var audit = AuditSince(_runMark);
+            string lines = string.Join(" | ", audit.Select(a => a.ToString()));
+            var kicks = audit.Where(a => a.Action == "kick pc").ToList();
+            var bans = audit.Where(a => a.Action == "ban").ToList();
+            Check("one 'kick pc' line (the kick) and one 'ban' line, each with the Epic ID",
+                kicks.Count == 1 && bans.Count == 1 && kicks[0].Target.Contains("Epic:" + _clientId) && bans[0].Target.Contains("Epic:" + _clientId), lines);
+            Check("Host Tools' own kick and ban aren't logged again as another mod's", !audit.Any(a => a.Actor.EndsWith(" (mod)")), lines);
+            Check("successful commands write only their action line",
+                !audit.Any(a => a.Action == "cmd kickpc" || a.Action == "cmd ban" || a.Action == "cmd unban"), lines);
+            yield break;
         }
 
         // ---------------------------------------------------------------- leave
