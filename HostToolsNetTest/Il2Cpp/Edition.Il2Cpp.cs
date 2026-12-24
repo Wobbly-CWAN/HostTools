@@ -45,6 +45,11 @@ namespace HostToolsNetTest
             return -1;
         }
 
+        // Through reflection, as Host Tools' own call: the direct one goes through the Nullable<float> parameter.
+        private static readonly System.Reflection.MethodInfo SetWeatherMethod = ModInterop.Method(typeof(WeatherSystem), "ServerSetWeatherByIndex", typeof(int), typeof(bool));
+
+        internal static void SetWeather(WeatherSystem w, int index) => ModInterop.Call(SetWeatherMethod, w, index, true);
+
         /// <summary>The network manager's CrossplayEnabled; true when it can't be read.</summary>
         internal static bool Crossplay(HawkNetworkManager hn) => ModInterop.As<EOSNetworkManager>(hn)?.CrossplayEnabled ?? true;
 
@@ -65,6 +70,11 @@ namespace HostToolsNetTest
             EOSSessionManager.FindSessionByInviteCode(code, crossplay,
                 DelegateSupport.ConvertDelegate<Il2CppSystem.Action<Il2CppReferenceArray<EOSSessionManager.SessionInfo>, bool>>(found));
         }
+
+        /// <summary>Joins an EOS lobby by invite code, as the testing kit does.</summary>
+        internal static void JoinByCode(string code) =>
+            (ModInterop.As<EOSNetworkManager>(HawkNetworkManager.DefaultInstance) ?? throw new InvalidOperationException("the transport isn't an EOSNetworkManager"))
+                .JoinLobbyByInviteCode(code);
 
         internal static PlayerController Pc(ModPlayer p) => ModInterop.As<PlayerController>(p?.GameController);
 

@@ -31,10 +31,10 @@ namespace HostToolsNetTest
                 .Select(e => new AuditLine { Time = e.Time, Actor = e.Actor, Action = e.Action, Target = e.Target, Reason = e.Reason }).ToList();
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static bool IsBanned(string ip) => HostTools.Api.IsBanned("DirectIp", ip);
+        internal static bool IsBanned(string platform, string id) => HostTools.Api.IsBanned(platform, id);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static void Unban(string ip) => HostTools.Api.Unban("DirectIp", ip, "nettest restore");
+        internal static void Unban(string platform, string id) => HostTools.Api.Unban(platform, id, "nettest restore");
 
         /// <summary>Kicks only that split-screen guest through the public API; returns the result's name.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]

@@ -45,6 +45,11 @@ namespace HostToolsSelfTest
             return -1;
         }
 
+        // Through reflection, as Host Tools' own call: the direct one goes through the Nullable<float> parameter.
+        private static readonly System.Reflection.MethodInfo SetWeatherMethod = ModInterop.Method(typeof(WeatherSystem), "ServerSetWeatherByIndex", typeof(int), typeof(bool));
+
+        internal static void SetWeather(WeatherSystem w, int index) => ModInterop.Call(SetWeatherMethod, w, index, true);
+
         internal static string InviteCode() => EOSSessionManager.InviteCode;
 
         /// <summary>The network manager's CrossplayEnabled; true when it can't be read.</summary>

@@ -9,6 +9,8 @@ namespace HostToolsNetTest
 {
     public partial class NetTest
     {
+        private const float LockPollBound = 0.75f;   // Plugin.Update's 0.5 s slow tick plus a few frames
+
         private IEnumerator LockChecks()
         {
             var d = DayNightCycle.Instance;
@@ -38,7 +40,7 @@ namespace HostToolsNetTest
             int dayAtNoon = d.GetDayNum();
             d.SetMorning();
             for (int i = 0; i < 5; i++) w.NextRndWeatherType();
-            w.ServerSetWeatherByIndex(start == pick ? (pick + 1) % all.Length : start, true);
+            Edition.SetWeather(w, start == pick ? (pick + 1) % all.Length : start);
             // Read in the same frame: the twice-a-second enforcer can't have run, so only the patches can explain a pass.
             float timeNow = d.GetTimeOfDay();
             Check("the time stays locked through SetMorning (same frame)", Mathf.Abs(Mathf.DeltaAngle(timeNow, 90f)) < 1f, $"time {timeNow:F1}");
@@ -46,8 +48,10 @@ namespace HostToolsNetTest
             {
                 // The weather call can't be patched there: the enforcer puts it back.
                 var back = new Outcome();
-                yield return Until(() => Edition.WeatherIndex(w) == pick, 2f, back);
-                Check("the weather is back to the locked one within 2 s of the rolls", back.Ok, $"{Edition.WeatherIndex(w)}");
+                int weatherNow = Edition.WeatherIndex(w);
+                yield return Until(() => Edition.WeatherIndex(w) == pick, LockPollBound, back);
+                Check($"the weather is back to the locked one within {LockPollBound} s of the rolls (Game Pass: the game's weather call can't be patched, the twice-a-second enforce puts it back)",
+                    back.Ok, $"{Edition.WeatherIndex(w)} after {back.Seconds:F2} s; right after the rolls {weatherNow}");
             }
             else Check("the weather stays locked through the rolls (same frame)", Edition.WeatherIndex(w) == pick, $"{Edition.WeatherIndex(w)}");
             Check("sleeping still starts a new day while the clock is locked", d.GetDayNum() == dayAtNoon + 1, $"day {dayAtNoon} -> {d.GetDayNum()}");
@@ -64,7 +68,7 @@ namespace HostToolsNetTest
             yield return Wait(1.5f);
             Check("unlocking lets the clock run again", d.GetSpeed() > 0f, $"speed {d.GetSpeed()}");
             int before = Edition.WeatherIndex(w);
-            w.ServerSetWeatherByIndex(start, true);
+            Edition.SetWeather(w, start);
             Check("and the weather change again", Edition.WeatherIndex(w) == start, $"{before} -> {Edition.WeatherIndex(w)}");
             Check("lock and unlock are audited", HostSide.AuditSince(mark).Count(x => x.Action.StartsWith("lock ") || x.Action.StartsWith("unlock ")) >= 4);
         }

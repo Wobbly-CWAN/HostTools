@@ -42,6 +42,7 @@ namespace HostToolsNetTest
         protected override IEnumerator HostCases()
         {
             if (!_ready) { Check("host: Host Tools is set up and its files backed up for the cases", false); yield break; }
+            if (NetOverEos) yield return Guard("0. the client's own platform ID", ClientIdCase(), 90f);
             if (Want(1)) yield return Guard("1. cap and joins", CapAndJoins(), 400f);
             if (Want(2)) yield return Guard("2. roster", RosterCase(), 120f);
             bool gamePass = GameInfo.Flavour == BuildFlavour.GamePass;
@@ -78,6 +79,16 @@ namespace HostToolsNetTest
             // Restore puts audit.log back, so the run's lines go to the test log here.
             Info("audit since the run started:");
             foreach (var line in HostSide.AuditSince(_runMark)) Info("audit: " + line);
+        }
+
+        private IEnumerator ClientIdCase()
+        {
+            var call = new StepCall { Timeout = 40f, ClientLimit = 30f };
+            yield return Step("my-id", call);
+            string key = call.Data ?? "";
+            bool ok = ModPlatformId.TryParseKey(key, out var k) && k.Platform == ModPlatform.Epic;
+            Check("the client reports its own Epic ID (ModPlayer.Platform/PlatformId)", ok, ok ? "Epic ID" : $"'{key}'");
+            if (ok) _clientKey = k.Key;
         }
 
         // ================================================================== cases 9-12: a big lobby (7 players, host 3 + client 4)
@@ -416,7 +427,7 @@ namespace HostToolsNetTest
                 VehicleOf(hgPc) == null && act.GetDriverController() == hgPc, $"in a vehicle {VehicleOf(hgPc) != null}, driver {act.GetDriverController() == hgPc}");
             var audit = HostSide.AuditSince(mark);
             Check("the audit log has 'phone box refused' with the client's ID",
-                audit.Any(a => a.Action == "phone box refused" && _clientIp != null && a.Target.Contains(_clientIp)), string.Join(" | ", audit));
+                audit.Any(a => a.Action == "phone box refused" && _clientKey != null && HasClient(a.Target)), string.Join(" | ", audit));
             yield return LeaveSeat(hgPc);
         }
 
@@ -780,7 +791,7 @@ namespace HostToolsNetTest
         private static string Lines(List<Row> rows) => string.Join(" | ", rows);
 
         private Row ClientFirst(List<Row> rows) =>
-            rows.FirstOrDefault(r => !r.HostPc && r.Guest == 0 && (_clientKey == null || r.Id == _clientKey));
+            rows.FirstOrDefault(r => !r.HostPc && r.Guest == 0 && (_clientKey == null || SameKey(r.Id, _clientKey)));
 
         private IEnumerator RosterCase()
         {
@@ -795,18 +806,28 @@ namespace HostToolsNetTest
                 _lastGroups == 2 && !_lastHeaders.Any(x => x.StartsWith("count mismatch")) && _lastHeaders.Count(x => x.EndsWith(", 1 player")) == 1 && _lastHeaders.Count(x => x.EndsWith(", 4 players")) == 1,
                 string.Join(" | ", _lastHeaders));
             var ids = remote.Select(r => r.Id).Distinct().ToList();
-            // TODO(0.6.0, plan 8.2): over EOS this is "one platform ID, the client's own" (remote id == _clientKey from my-id).
-            Check("the client's 4 players share one platform ID, a DirectIp one", remote.Count == 4 && ids.Count == 1 && ids[0].StartsWith("DirectIp:"), Lines(rows));
-            string ip = ids.Count == 1 && ids[0].StartsWith("DirectIp:") ? ids[0].Substring("DirectIp:".Length) : null;
-            if (ips.Count > 0) Check("that ID is the client's own IP address", ip != null && ips.Contains(ip), $"ID {ip ?? "none"}; the client has {string.Join(", ", ips)}");
-            else Skip("that ID is the client's own IP address", "the client couldn't list its addresses");
+            if (NetOverEos)
+                Check("the client's 4 players share one platform ID, the client's own (its Epic ID as it reads it itself)",
+                    remote.Count == 4 && ids.Count == 1 && _clientKey != null && SameKey(ids[0], _clientKey), $"{Lines(rows)}; own {(_clientKey == null ? "unknown" : "known")}");
+            else
+                Check("the client's 4 players share one platform ID, a DirectIp one", remote.Count == 4 && ids.Count == 1 && ids[0].StartsWith("DirectIp:"), Lines(rows));
+            string ip = !NetOverEos && ids.Count == 1 && ids[0].StartsWith("DirectIp:") ? ids[0].Substring("DirectIp:".Length) : null;
+            if (!NetOverEos)
+            {
+                if (ips.Count > 0) Check("that ID is the client's own IP address", ip != null && ips.Contains(ip), $"ID {ip ?? "none"}; the client has {string.Join(", ", ips)}");
+                else Skip("that ID is the client's own IP address", "the client couldn't list its addresses");
+            }
             var marks = remote.Where(r => r.Guest > 0).Select(r => r.Guest).OrderBy(x => x).ToList();
             Check("the client's 3 split-screen guests are marked guest 2, 3 and 4; its first player isn't",
                 marks.SequenceEqual(new[] { 2, 3, 4 }) && remote.Count(r => r.Guest == 0) == 1, Lines(rows));
             var gameGuests = Net.Players.Where(p => !p.IsLocal && p.LocalPlayerId > 0).Select(p => p.Name).OrderBy(n => n).ToList();
             var listed = remote.Where(r => r.Guest > 0).Select(r => r.Name).OrderBy(n => n).ToList();
             Check("the guest marks sit on the game's remote guests", listed.SequenceEqual(gameGuests), $"listed {string.Join(", ", listed)}; game {string.Join(", ", gameGuests)}");
-            if (ip != null) { _clientIp = ip; _clientKey = ids[0]; }   // TODO(0.6.0, plan 8.2): over EOS _clientKey comes from my-id
+            if (ip != null) _clientKey = ids[0];
+            var mine = HostPlayer;
+            string hostKey = mine == null ? "" : ModPlatformId.From(mine.Platform, mine.PlatformId).Key;
+            Check("the host's PC header shows the host's own ID", hostKey.Length > 0 && _lastHeaders.Any(h => h.StartsWith($"PC 1: {hostKey} [host's PC]", StringComparison.OrdinalIgnoreCase)),
+                string.Join(" | ", _lastHeaders.Select(h => h.Contains("[host's PC]") ? h : "(other PC)")));
         }
 
         // ---------------------------------------------------------------- 3a. kick one remote guest (player only)
@@ -839,7 +860,7 @@ namespace HostToolsNetTest
             Check("the host doesn't show the message: it goes to that PC only", BannerAt(msg, 0f) < 0f, BannersSince(kickAt - 1f));
             var audit = HostSide.AuditSince(mark);
             Check("the audit log has 'kick player' with the guest, the reason and the client's ID",
-                audit.Any(a => a.Action == "kick player" && a.Target.Contains(name) && a.Reason == reason && (_clientIp == null || a.Target.Contains(_clientIp))), string.Join(" | ", audit));
+                audit.Any(a => a.Action == "kick player" && a.Target.Contains(name) && a.Reason == reason && HasClient(a.Target)), string.Join(" | ", audit));
             Check("Api.PlayerKicked fires for the guest", _events.Skip(ev).Any(e => e.StartsWith("kicked|") && e.Contains("|" + reason + "|")), string.Join(" | ", _events.Skip(ev)));
             yield return Wait(2f);
             yield return Step("after-drop", new StepCall { Arg = (before - 1) + "|" + msg, Timeout = 150f, ClientLimit = 130f });
@@ -900,7 +921,7 @@ namespace HostToolsNetTest
             Check("the host doesn't show the message: it goes to that PC only", BannerAt(msg, 0f) < 0f, BannersSince(kickAt > 0f ? kickAt - 1f : 0f));
             var audit = HostSide.AuditSince(mark);
             var k = audit.FirstOrDefault(a => a.Action == "kick pc");
-            Check("the audit log has the kick, its reason and the client's ID", k != null && k.Reason == reason && (_clientIp == null || k.Target.Contains(_clientIp)) && (!viaKick || k.Target.Contains("(whole PC leaves)")),
+            Check("the audit log has the kick, its reason and the client's ID", k != null && k.Reason == reason && HasClient(k.Target) && (!viaKick || k.Target.Contains("(whole PC leaves)")),
                 string.Join(" | ", audit));
             Check("Api.PlayerKicked fires with the reason", _events.Skip(ev).Any(e => e.StartsWith("kicked|") && e.Contains("|" + reason + "|")), string.Join(" | ", _events.Skip(ev)));
             var back = new Outcome();
@@ -996,7 +1017,7 @@ namespace HostToolsNetTest
             yield return Step("travel", call);
             Check("host: its own player was never asked to vote (the request stopped at Host Tools)", !hostAsked);
             var audit = HostSide.AuditSince(mark);
-            Check("the declined trip is in the audit log", audit.Any(a => a.Action == "trip declined" && (_clientIp == null || a.Target.Contains(_clientIp))), string.Join(" | ", audit));
+            Check("the declined trip is in the audit log", audit.Any(a => a.Action == "trip declined" && HasClient(a.Target)), string.Join(" | ", audit));
             Check("host: still on the island", ModWorld.Kind == WorldKind.Island, $"{ModWorld.Kind}");
             Cmd($"config {ModGuid} Rules.TravelStaffOnly false");
             yield return Frames(3);
@@ -1013,15 +1034,18 @@ namespace HostToolsNetTest
             public int UnbanFrom;
         }
 
+        private static bool HasJsonId(string json, string id) => json.IndexOf("\"" + id + "\"", StringComparison.OrdinalIgnoreCase) >= 0;
+
         private IEnumerator BanCase()
         {
             var rows = new List<Row>();
             yield return ReadPlayers(rows);
             var first = ClientFirst(rows);
-            if (first == null || !first.Id.StartsWith("DirectIp:")) { Check("console 'players' lists the client's first player with its ID", false, Lines(rows)); yield break; }
-            string ip = first.Id.Substring("DirectIp:".Length);
-            _clientIp = ip;
-            _clientKey = first.Id;
+            if (first == null || !ModPlatformId.TryParseKey(first.Id, out var pid)) { Check("console 'players' lists the client's first player with its ID", false, Lines(rows)); yield break; }
+            var want = NetOverEos ? ModPlatform.Epic : ModPlatform.DirectIp;
+            if (pid.Platform != want || (NetOverEos && !SameKey(pid.Key, _clientKey))) { Check($"the client's first player has its {want} ID", false, Lines(rows)); yield break; }
+            string plat = pid.Platform.ToString(), id = pid.Id;
+            _clientKey = pid.Key;
             const string reason = "nettest ban reason", msg = "Host Tools test: you are banned for a moment";
             int ev = _events.Count, from = Console.Count;
             var s = new BanRun { Mark = DateTime.UtcNow.AddSeconds(-1) };
@@ -1036,7 +1060,7 @@ namespace HostToolsNetTest
                         s.BanAt = Now;
                         Cmd($"ban {first.Number} \"{reason}\" --say \"{msg}\"");
                         s.JsonAfterBan = ReadBans();
-                        s.BannedAfterBan = HostSide.IsBanned(ip);
+                        s.BannedAfterBan = HostSide.IsBanned(plat, id);
                     }
                     if (s.BanAt >= 0f && s.GoneAt < 0f && RemotePlayer == null) s.GoneAt = Now;
                     if (s.GoneAt >= 0f && s.UnbanAt < 0f && RemotePlayer != null) s.InWhileBanned = true;
@@ -1050,9 +1074,9 @@ namespace HostToolsNetTest
                             s.JsonAtRefusal = ReadBans();
                             s.UnbanFrom = Console.Count;
                             s.UnbanAt = Now;
-                            Cmd("unban " + ip);
+                            Cmd("unban " + id);
                             s.JsonAfterUnban = ReadBans();
-                            s.BannedAfterUnban = HostSide.IsBanned(ip);
+                            s.BannedAfterUnban = HostSide.IsBanned(plat, id);
                         }
                     }
                 },
@@ -1060,20 +1084,20 @@ namespace HostToolsNetTest
             yield return Step("banned", call);
             string said = Said(from);
             Check("console 'ban <client's player 1> reason --say message' takes it", said.Contains("Banned") && said.Contains("after the message"), Cut(said, 300));
-            Check("bans.json holds the ban (the client's address and the reason)", s.BannedAfterBan && s.JsonAfterBan.Contains("\"" + ip + "\"") && s.JsonAfterBan.Contains(reason),
+            Check("bans.json holds the ban (the client's ID and the reason)", s.BannedAfterBan && HasJsonId(s.JsonAfterBan, id) && s.JsonAfterBan.Contains(reason),
                 $"IsBanned {s.BannedAfterBan}; {Cut(s.JsonAfterBan, 300)}");
             Check("the client's PC leaves about 4 s after the ban, not at once (the message goes first)",
                 s.BanAt > 0f && s.GoneAt > 0f && s.GoneAt - s.BanAt >= 3.5f && s.GoneAt - s.BanAt <= 12f, s.GoneAt > 0f ? $"{s.GoneAt - s.BanAt:F1} s" : "never left");
             Check("the host doesn't show the ban message", BannerAt(msg, 0f) < 0f, BannersSince(s.BanAt > 0f ? s.BanAt - 1f : 0f));
             Check("its rejoin is refused at authentication (Host Tools' 'refused banned')", s.RefusedAt > 0f, s.RefusedAt > 0f ? $"{s.RefusedAt - s.GoneAt:F0} s after it left" : "no refusal seen");
             Check("no player of theirs got in while banned", !s.InWhileBanned);
-            Check("bans.json still holds the ban at the refusal", s.JsonAtRefusal.Contains("\"" + ip + "\""), Cut(s.JsonAtRefusal, 200));
+            Check("bans.json still holds the ban at the refusal", HasJsonId(s.JsonAtRefusal, id), Cut(s.JsonAtRefusal, 200));
             string unbanSaid = s.UnbanAt > 0f ? Said(s.UnbanFrom) : "";
-            Check("console 'unban <address>' lifts it: bans.json and IsBanned agree", s.UnbanAt > 0f && unbanSaid.Contains("Unbanned") && !s.BannedAfterUnban && !s.JsonAfterUnban.Contains("\"" + ip + "\""),
+            Check("console 'unban <ID>' lifts it: bans.json and IsBanned agree", s.UnbanAt > 0f && unbanSaid.Contains("Unbanned") && !s.BannedAfterUnban && !HasJsonId(s.JsonAfterUnban, id),
                 $"{Cut(unbanSaid, 200)}; IsBanned {s.BannedAfterUnban}; {Cut(s.JsonAfterUnban, 200)}");
             var audit = HostSide.AuditSince(s.Mark);
             Check("the audit log has the ban with its reason, the refusal and the unban",
-                audit.Any(a => a.Action == "ban" && a.Reason == reason && a.Target.Contains(ip)) && audit.Any(a => a.Action == "refused banned") && audit.Any(a => a.Action == "unban" && a.Target.Contains(ip)),
+                audit.Any(a => a.Action == "ban" && a.Reason == reason && a.Target.IndexOf(id, StringComparison.OrdinalIgnoreCase) >= 0) && audit.Any(a => a.Action == "refused banned") && audit.Any(a => a.Action == "unban" && a.Target.IndexOf(id, StringComparison.OrdinalIgnoreCase) >= 0),
                 string.Join(" | ", audit));
             Check("Api.PlayerBanned fires with the reason", _events.Skip(ev).Any(e => e.StartsWith("banned|") && e.Contains("|" + reason + "|")), string.Join(" | ", _events.Skip(ev)));
             var back = new Outcome();
@@ -1181,7 +1205,7 @@ namespace HostToolsNetTest
 
             // 13.1: no patch refused, nothing missing. Audit lines record players being refused, so they're left out.
             var bad = HostToolsLogLines().Where(l => !l.Contains("[audit]")
-                && (l.Contains("refused") || l.Contains("Missing") || l.Contains("This game version has no") || l.Contains("is off on this game version"))).ToList();
+                && (l.Contains("refused") || l.Contains("Missing") || l.Contains("This game version has no") || l.Contains("is off on this game version") || l.Contains("platform ID couldn't be read"))).ToList();
             Check("the log since launch has no refused, missing or switched-off line from Host Tools", bad.Count == 0, string.Join(" | ", bad));
 
             // 13.2: the session as the browser sees it.
@@ -1277,6 +1301,7 @@ namespace HostToolsNetTest
             {
                 case "guests": yield return ClientGuests(int.Parse(arg), detail); break;
                 case "whoami": ClientWhoAmI(detail); break;
+                case "my-id": yield return ClientMyId(detail); break;
                 case "after-drop": yield return ClientAfterDrop(int.Parse(arg.Split('|')[0]), arg.Contains("|") ? arg.Substring(arg.IndexOf('|') + 1) : null, detail); break;
                 case "kicked": yield return ClientKicked(arg, detail); break;
                 case "guests-upto": yield return GuestsUpTo(int.Parse(arg), detail); break;
@@ -1337,6 +1362,16 @@ namespace HostToolsNetTest
             ips = ips.Where(x => x != "127.0.0.1").Distinct().ToList();
             StepData(string.Join(",", ips));
             detail("addresses " + string.Join(", ", ips));
+        }
+
+        private IEnumerator ClientMyId(Action<string> detail)
+        {
+            ModPlatformId Mine() { var me = HostPlayer; return me == null ? default : ModPlatformId.From(me.Platform, me.PlatformId); }
+            yield return Until(() => Mine().Known, 10f);   // the toolkit retries its own-account read once a second
+            var id = Mine();
+            Check("client: this PC knows its own platform ID", id.Known, id.ToString());
+            StepData(id.Key);
+            detail(id.ToString());   // "Epic ID": the ID itself stays out of this line
         }
 
         private IEnumerator ClientAfterDrop(int expect, string message, Action<string> detail)
@@ -1452,6 +1487,12 @@ namespace HostToolsNetTest
 
         private void JoinHost()
         {
+            if (NetOverEos)
+            {
+                string code = NetInviteCode.Value.Trim().ToUpperInvariant();
+                Edition.SetActiveSlot(() => Edition.JoinByCode(code), SaveSlot.Value);
+                return;
+            }
             string ip = NetHostIp.Value;
             int port = NetPort.Value;
             Edition.SetActiveSlot(() =>

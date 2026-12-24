@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
 using HawkNetworking;
@@ -32,6 +33,8 @@ namespace HostToolsNetTest
         /// <summary>The index of the weather that's on now, or -1.</summary>
         internal static int WeatherIndex(WeatherSystem w) => Array.IndexOf(w.GetAllWeatherData(), w.GetCurrentWeatherData());
 
+        internal static void SetWeather(WeatherSystem w, int index) => w.ServerSetWeatherByIndex(index, true);
+
         /// <summary>The network manager's CrossplayEnabled; true when it can't be read.</summary>
         internal static bool Crossplay(HawkNetworkManager hn) => !(AccessTools.Field(hn.GetType(), "CrossplayEnabled")?.GetValue(hn) is bool b) || b;
 
@@ -46,6 +49,17 @@ namespace HostToolsNetTest
                     : $"MaxPlayers {s.MaxPlayers}, CurrentPlayers {s.CurrentPlayers}, IsJoinable {s.IsJoinable}, IsFriendsOnly {s.IsFriendsOnly}, LobbyName '{s.LobbyName}'";
                 done(text, success && sessions != null && sessions.Length > 0);
             });
+        }
+
+        /// <summary>Joins an EOS lobby by invite code (the Crossplay exe's private call), as the testing kit does.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void JoinByCode(string code)
+        {
+            var t = typeof(HawkNetworkManager).Assembly.GetType("HawkNetworking.EOSNetworkManager");
+            var m = HawkNetworkManager.DefaultInstance;
+            if (t == null || m == null || !t.IsInstanceOfType(m)) throw new InvalidOperationException("the transport isn't an EOSNetworkManager");
+            t.GetMethod("JoinLobbyByInviteCode", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, new[] { typeof(string) }, null)
+                .Invoke(m, new object[] { code });
         }
 
         internal static PlayerController Pc(ModPlayer p) => ModInterop.As<PlayerController>(p?.GameController);

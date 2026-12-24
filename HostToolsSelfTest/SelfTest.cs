@@ -65,6 +65,7 @@ namespace HostToolsSelfTest
             BackUpHostToolsFiles();
 
             yield return Guard("ban store and audit log", StoreChecks());
+            yield return Guard("a 0.1.0 bans.json", LegacyBanFileChecks());
             yield return Guard("console on the main menu", Answers("bans", "bans"));
 
             // Host online from the Custom Game window: its rows set the cap and friends-only (the game's default lobby is public).
@@ -199,6 +200,7 @@ namespace HostToolsSelfTest
             Check("a ban by ID is taken", r == HostTools.Api.Result.Done, r.ToString());
             Check("PlayerBanned fires", banned.Contains("DirectIp:" + _testId), string.Join(", ", banned));
             Check("IsBanned says so", HostTools.Api.IsBanned("DirectIp", _testId));
+            Check("the 'ip' alias finds the same ban", HostTools.Api.IsBanned("ip", _testId));
             string json = File.Exists(bans) ? File.ReadAllText(bans) : "";
             Check("bans.json holds the ban", json.Contains(_testId) && json.Contains("self-test ban") && json.Contains("Self-test player"), $"{json.Length} chars");
             // Read the file back the way a restart would: the ban must survive it.
@@ -207,6 +209,8 @@ namespace HostToolsSelfTest
             Check("the ban survives reloading bans.json", reload != null && HostTools.Api.IsBanned("DirectIp", _testId), reload == null ? "BanStore.Load not found" : "");
             Check("a second ban of the same ID is refused", HostTools.Api.Ban("DirectIp", _testId, "x", "again", "selftest") == HostTools.Api.Result.AlreadyBanned);
             Check("an unknown platform is refused", HostTools.Api.Ban("Floppy", "1", "x", "x") == HostTools.Api.Result.NoPlatformId);
+            Check("a malformed ID is refused (an IP must be a full address, a Steam ID 17 digits)",
+                HostTools.Api.Ban("DirectIp", "10.1", "x", "x") == HostTools.Api.Result.NoPlatformId && HostTools.Api.Ban("Steam", "12345", "x", "x") == HostTools.Api.Result.NoPlatformId);
             yield return Answers("bans", _testId);
             Cmd("unban " + _testId);
             yield return Frames(3);
@@ -223,6 +227,56 @@ namespace HostToolsSelfTest
                 && HostTools.Api.ReadAudit(10).Any(x => x.Action == "unban" && x.Target.Contains(_testId)));
             string tail = File.Exists(audit) ? string.Join("\n", File.ReadAllLines(audit).AsEnumerable().Reverse().Take(6)) : "";
             Check("audit.log has the lines, tab-separated", tail.Contains("self-test entry\t" + _testId + "\taudit check"), tail.Replace('\t', '|'));
+        }
+
+        // ---------------------------------------------------------------- a 0.1.0 bans.json
+
+        private const string LegacyFixture = @"{
+  ""version"": 1,
+  ""bans"": [
+    {""platform"": ""Steam"", ""id"": ""76561197960265729"", ""name"": ""Old Steam ban"", ""when"": ""2026-12-20T10:00:00Z"", ""by"": ""selftest"", ""reason"": ""0.1.0 file""},
+    {""platform"": ""Epic"", ""id"": ""0002ABCDEF0123456789ABCDEF012345"", ""name"": ""Old Epic ban"", ""when"": ""2026-12-20T10:00:01Z"", ""by"": ""selftest"", ""reason"": ""0.1.0 file""},
+    {""platform"": ""DirectIp"", ""id"": ""198.51.100.7"", ""name"": ""Old IPv4 ban"", ""when"": ""2026-12-20T10:00:02Z"", ""by"": ""selftest"", ""reason"": ""0.1.0 file""},
+    {""platform"": ""DirectIp"", ""id"": ""fe80::1%3"", ""name"": ""Old IPv6 ban"", ""when"": ""2026-12-20T10:00:03Z"", ""by"": ""selftest"", ""reason"": ""0.1.0 file""},
+    {""platform"": ""Steam"", ""id"": ""not-an-id"", ""name"": ""Odd Steam ban"", ""when"": ""2026-12-20T10:00:04Z"", ""by"": ""selftest"", ""reason"": ""0.1.0 file""},
+    {""platform"": ""Floppy"", ""id"": ""x"", ""name"": ""Odd platform ban"", ""when"": ""2026-12-20T10:00:05Z"", ""by"": ""selftest"", ""reason"": ""0.1.0 file""}
+  ]
+}
+";
+
+        private IEnumerator LegacyBanFileChecks()
+        {
+            string bans = Path.Combine(Paths.ConfigPath, "HostTools", "bans.json"), bak = bans + ".bak";
+            string before = File.Exists(bans) ? File.ReadAllText(bans) : null, beforeBak = File.Exists(bak) ? File.ReadAllText(bak) : null;
+            var reload = typeof(HostTools.Api).Assembly.GetType("HostTools.BanStore")?.GetMethod("Load", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            if (reload == null) { Check("BanStore.Load is there", false); yield break; }
+            // Guard stops a throwing section, so the put-back is in a finally.
+            try
+            {
+                File.WriteAllText(bans, LegacyFixture, new System.Text.UTF8Encoding(false));
+                reload.Invoke(null, null);
+                yield return Answers("bans", "Old Steam ban", "Old Epic ban", "Old IPv4 ban", "Old IPv6 ban", "Odd Steam ban", "Odd platform ban");
+                Check("its Steam, Epic (in any case) and IPv4 bans still match", HostTools.Api.IsBanned("Steam", "76561197960265729")
+                    && HostTools.Api.IsBanned("Epic", "0002abcdef0123456789abcdef012345") && HostTools.Api.IsBanned("DirectIp", "198.51.100.7"));
+                Check("a link-local IPv6 ban with a scope matches the address without it", HostTools.Api.IsBanned("DirectIp", "fe80::1"));
+                Check("loading doesn't rewrite bans.json", File.ReadAllText(bans) == LegacyFixture);
+                yield return Answers("unban not-an-id", "Unbanned");
+                yield return Answers("unban Floppy:x", "Unbanned");
+                string json = File.ReadAllText(bans);
+                Check("the save after it keeps the valid bans and writes the IPv6 one without its scope",
+                    json.Contains("\"fe80::1\"") && json.Contains("76561197960265729") && json.Contains("0002ABCDEF0123456789ABCDEF012345") && json.Contains("198.51.100.7")
+                    && !json.Contains("%3") && !json.Contains("not-an-id") && !json.Contains("Floppy"), Cut(json, 600));
+                var audit = HostTools.Api.ReadAudit(5);
+                Check("an unban of a ban whose ID isn't valid is audited", audit.Any(x => x.Action == "unban" && x.Target.Contains("Odd Steam ban")),
+                    string.Join(" | ", audit.Select(x => x.ToString())));
+            }
+            finally
+            {
+                if (before != null) File.WriteAllText(bans, before, new System.Text.UTF8Encoding(false)); else File.Delete(bans);
+                if (beforeBak != null) File.WriteAllText(bak, beforeBak, new System.Text.UTF8Encoding(false)); else File.Delete(bak);
+                reload.Invoke(null, null);
+            }
+            Check("the run's own bans.json is back", !HostTools.Api.IsBanned("Steam", "76561197960265729") && (before == null ? !File.Exists(bans) : File.ReadAllText(bans) == before));
         }
 
         // ---------------------------------------------------------------- cap
@@ -322,7 +376,12 @@ namespace HostToolsSelfTest
             var me = LocalPc(0);
             string name = me ? me.GetPlayerName() : "?";
             var mark = Mark();
-            yield return Answers("players", $"1 of {TestCap} players", name, "PC 1:", "[host's PC], 1 player");
+            var own = Net.LocalPlayers.OrderBy(p => p.LocalIndex).FirstOrDefault();
+            string ownKey = own == null ? "" : ModPlatformId.From(own.Platform, own.PlatformId).Key;
+            Check("this PC knows its own platform ID (the host's PC header shows it)", ownKey.Length > 0);
+            var expect = new List<string> { $"1 of {TestCap} players", name, "PC 1:", "[host's PC], 1 player" };
+            if (ownKey.Length > 0) expect.Add($"PC 1: {ownKey} [host's PC], 1 player");
+            yield return Answers("players", expect.ToArray());
             Check("a clean players isn't audited", !Since(mark).Any(x => x.Action == "cmd players"), string.Join(" | ", Since(mark)));
             yield return Answers("bans", "bans");
             yield return Answers($"config {ModGuid}", "Server.MaxPlayers", "Dev.TreatEveryHostAsCustom", "Rules.TravelStaffOnly", "Rules.CheatsAllowed", "World.LockTime", "Announce.Message");
@@ -617,6 +676,8 @@ namespace HostToolsSelfTest
 
         // ---------------------------------------------------------------- locks
 
+        private const float LockPollBound = 0.75f;   // Plugin.Update's 0.5 s slow tick plus a few frames
+
         private IEnumerator LockChecks()
         {
             var d = DayNightCycle.Instance;
@@ -642,12 +703,19 @@ namespace HostToolsSelfTest
             int dayAtNoon = d.GetDayNum();
             d.SetMorning();
             for (int i = 0; i < 5; i++) w.NextRndWeatherType();
-            w.ServerSetWeatherByIndex(start == pick ? (pick + 1) % all.Length : start, true);
+            Edition.SetWeather(w, start == pick ? (pick + 1) % all.Length : start);
             // Read in the same frame: the twice-a-second enforcer can't have run, so only the patches can explain a pass.
             float timeNow = d.GetTimeOfDay();
             int weatherNow = Edition.WeatherIndex(w);
             Check("the time stays locked through SetMorning (same frame)", Mathf.Abs(Mathf.DeltaAngle(timeNow, 90f)) < 1f, $"time {timeNow:F1}");
-            Check("the weather stays locked through the rolls (same frame)", weatherNow == pick, $"{weatherNow}");
+            if (GameInfo.Flavour == BuildFlavour.GamePass)
+            {
+                var back = new Outcome();
+                yield return Until(() => Edition.WeatherIndex(w) == pick, LockPollBound, back);
+                Check($"the weather is back to the locked one within {LockPollBound} s of the rolls (Game Pass: the game's weather call can't be patched, the twice-a-second enforce puts it back)",
+                    back.Ok, $"{Edition.WeatherIndex(w)} after {back.Seconds:F2} s; right after the rolls {weatherNow}");
+            }
+            else Check("the weather stays locked through the rolls (same frame)", weatherNow == pick, $"{weatherNow}");
             Check("sleeping still starts a new day while the clock is locked", d.GetDayNum() == dayAtNoon + 1, $"day {dayAtNoon} -> {d.GetDayNum()}");
             yield return Frames(2);
             yield return Wait(3f);
@@ -662,7 +730,7 @@ namespace HostToolsSelfTest
             yield return Wait(1.5f);
             Check("unlocking lets the clock run again", d.GetSpeed() > 0f, $"speed {d.GetSpeed()}");
             var before = Edition.WeatherIndex(w);
-            w.ServerSetWeatherByIndex(start, true);
+            Edition.SetWeather(w, start);
             Check("and the weather change again", Edition.WeatherIndex(w) == start, $"{before} -> {Edition.WeatherIndex(w)}");
             Check("lock and unlock are audited", HostTools.Api.ReadAudit(6).Count(x => x.Action.StartsWith("lock ") || x.Action.StartsWith("unlock ")) >= 4);
         }

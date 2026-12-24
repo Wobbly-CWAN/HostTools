@@ -65,12 +65,12 @@ namespace HostToolsNetTest
         private readonly List<(string file, string backup)> _backups = new List<(string, string)>();
         private readonly List<string> _events = new List<string>();
         private Action _unwatch;
-        private string _clientIp;
-        // The client's PC as Host Tools names it, "DirectIp:<address>" over direct IP.
-        // TODO(0.6.0, plan 8.2): over EOS a client step "my-id" returns ModPlatformId.From(local.Platform, local.PlatformId).Key and
-        // the host stores it here (HostBeforeJoin's first step after the join, or the start of case 1). Until then the ID checks,
-        // and the ban case (HostSide's "DirectIp" calls), hold over direct IP only.
+        // The client's PC as Host Tools names it: `DirectIp:<address>` over direct IP (from the roster), `Epic:<id>` over EOS
+        // (the client's own, from step my-id).
         private string _clientKey;
+
+        private bool HasClient(string text) => _clientKey == null || (text ?? "").IndexOf(_clientKey, StringComparison.OrdinalIgnoreCase) >= 0;
+        private bool SameKey(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
         public NetTest()
         {
@@ -127,7 +127,7 @@ namespace HostToolsNetTest
                 catch (Exception e) { Info($"couldn't put back {kv.Key.Definition}: {e.Message}"); }
             }
             Info($"put back {_saved.Count} Host Tools settings: {string.Join(", ", _saved.Keys.Select(k => k.Definition.Section + "." + k.Definition.Key))}");
-            if (_clientIp != null) { try { HostSide.Unban(_clientIp); } catch (Exception) { } }
+            if (_clientKey != null && ModPlatformId.TryParseKey(_clientKey, out var k)) { try { HostSide.Unban(k.Platform.ToString(), k.Id); } catch (Exception) { } }
             PutBackHostToolsFiles();
         }
 

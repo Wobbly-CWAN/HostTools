@@ -32,6 +32,8 @@ namespace HostToolsSelfTest
         /// <summary>The index of the weather that's on now, or -1.</summary>
         internal static int WeatherIndex(WeatherSystem w) => Array.IndexOf(w.GetAllWeatherData(), w.GetCurrentWeatherData());
 
+        internal static void SetWeather(WeatherSystem w, int index) => w.ServerSetWeatherByIndex(index, true);
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static string InviteCode() => EOSSessionManager.InviteCode;
 
