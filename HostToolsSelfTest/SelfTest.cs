@@ -58,6 +58,9 @@ namespace HostToolsSelfTest
             Edition.HookUnityLog(OnLog);
             yield return Wait(3f);
             yield return CloseEarlyAccessNotice();
+            var signIn = new Outcome();
+            yield return WaitForSignIn(signIn);   // Game Pass: the runner clicks the title screen on the kit's "sign-in:" lines
+            if (!signIn.Ok) { Finish(); yield break; }
             var o = new Outcome();
             yield return Until(() => SaveGameManager.Instance != null && SaveGameManager.Instance.GetSaveInfoData() != null, 60f, o);
             if (!o.Ok) { Check("the save list loads", false, "60 s"); Finish(); yield break; }
