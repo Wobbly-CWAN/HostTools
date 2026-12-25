@@ -23,23 +23,24 @@ namespace HostTools
 
         internal static void Init(HostToolsPlugin plugin)
         {
-            _startTime = HarmonyLib.AccessTools.Field(typeof(DayNightCycle), "startTimeOfDay");
-            _nextDay = HarmonyLib.AccessTools.Method(typeof(DayNightCycle), "ServerTriggerNextDay");
-            if (_startTime == null || _nextDay == null)
+            if (!GameAccess.CanSetStartTime || !GameAccess.CanNextDay)
                 HostToolsPlugin.L.LogWarning("The time lock can't keep days moving or move the clock quietly on this game version (DayNightCycle changed).");
             TimePatches = ModPatches.Group(plugin, "Time lock", g =>
-                g.Harmony.Patch(g.Method(typeof(DayNightCycle), "SetTimeOfDay", typeof(float)), prefix: new HarmonyMethod(typeof(WorldLocks), nameof(TimePrefix))));
-            WeatherPatches = ModPatches.Group(plugin, "Weather lock", g =>
-                g.Harmony.Patch(g.Method(typeof(WeatherSystem), "ServerSetWeatherByIndex"), prefix: new HarmonyMethod(typeof(WorldLocks), nameof(WeatherPrefix))));
+                g.Patch(g.Method(typeof(DayNightCycle), "SetTimeOfDay", typeof(float)), prefix: new HarmonyMethod(typeof(WorldLocks), nameof(TimePrefix))));
             if (!TimePatches.Active) HostToolsPlugin.L.LogWarning("The time lock can't stop sleeping from moving the clock: " + TimePatches.Error);
+            if (!GameAccess.CanPatchWeather)
+            {
+                HostToolsPlugin.L.LogInfo("Weather lock: enforced twice a second on this edition (the game's weather call can't be patched here).");
+                return;
+            }
+            WeatherPatches = ModPatches.Group(plugin, "Weather lock", g =>
+                g.Patch(g.Method(typeof(WeatherSystem), "ServerSetWeatherByIndex"), prefix: new HarmonyMethod(typeof(WorldLocks), nameof(WeatherPrefix))));
             if (!WeatherPatches.Active) HostToolsPlugin.L.LogWarning("The weather lock can't stop sleeping from changing the weather: " + WeatherPatches.Error);
         }
 
         // Island only: the Arcade has its own fixed time (DayNightCycleArcadeSetting).
         internal static bool TimeLocked => CustomSession.Active && Settings.LockTime.Value && ModWorld.Kind == WorldKind.Island;
 
-        private static System.Reflection.FieldInfo _startTime;          // DayNightCycle.startTimeOfDay (private)
-        private static System.Reflection.MethodInfo _nextDay;           // DayNightCycle.ServerTriggerNextDay() (private)
         private static int _badWeatherIndex = -1;
         internal static bool WeatherLocked => CustomSession.Active && Settings.LockWeather.Value;
 
@@ -55,7 +56,7 @@ namespace HostTools
             try
             {
                 float now = __instance.GetTimeOfDay();
-                if (_nextDay != null && now < 270f && (newTime >= 270f || newTime < now)) _nextDay.Invoke(__instance, null);
+                if (GameAccess.CanNextDay && now < 270f && (newTime >= 270f || newTime < now)) GameAccess.NextDay(__instance);
             }
             catch (Exception e) { ModSafe.Report(HostToolsPlugin.Instance, "time lock next day", e); }
             return false;
@@ -64,8 +65,8 @@ namespace HostTools
         // Moves the clock without the game's next-day check, which would fire when locking to an earlier hour.
         private static void SetClock(DayNightCycle d, float degrees)
         {
-            if (_startTime == null) { _bypass = true; try { d.SetTimeOfDay(degrees); } finally { _bypass = false; } return; }
-            _startTime.SetValue(d, degrees);
+            if (!GameAccess.CanSetStartTime) { _bypass = true; try { d.SetTimeOfDay(degrees); } finally { _bypass = false; } return; }
+            GameAccess.SetStartTime(d, degrees);
             d.ApplyStartTimeOfDay();
         }
 
@@ -114,7 +115,7 @@ namespace HostTools
                     if (cur >= 0 && cur < names.Count) Settings.LockedWeather.Value = names[cur];
                 }
                 int locked = LockedWeatherIndex();
-                if (w != null && locked >= 0 && locked != _badWeatherIndex && w.GetCurrentWeatherData() != w.GetWeatherDataByIndex(locked))
+                if (w != null && locked >= 0 && locked != _badWeatherIndex && !GameAccess.Same(w.GetCurrentWeatherData(), w.GetWeatherDataByIndex(locked)))
                 {
                     if (w.GetWeatherDataByIndex(locked) == null)
                     {
@@ -122,7 +123,7 @@ namespace HostTools
                         _badWeatherIndex = locked;
                         HostToolsPlugin.L.LogWarning($"The weather lock's weather (index {locked}) has no data on this island; not enforcing it.");
                     }
-                    else w.ServerSetWeatherByIndex(locked, true);
+                    else GameAccess.SetWeather(w, locked);
                 }
             }
         }
@@ -210,14 +211,8 @@ namespace HostTools
             return string.Join(", ", parts);
         }
 
-        internal static int CurrentWeatherIndex()
-        {
-            if (!UnitySingleton<WeatherSystem>.InstanceExists) return -1;
-            var w = UnitySingleton<WeatherSystem>.Instance;
-            var all = w.GetAllWeatherData();
-            var cur = w.GetCurrentWeatherData();
-            return all == null || cur == null ? -1 : Array.IndexOf(all, cur);
-        }
+        internal static int CurrentWeatherIndex() =>
+            UnitySingleton<WeatherSystem>.InstanceExists ? GameAccess.CurrentWeatherIndex(UnitySingleton<WeatherSystem>.Instance) : -1;
 
         /// <summary>The locked weather's index in this world's list, or -1 (Space has its own list; a name it lacks isn't held there).</summary>
         internal static int LockedWeatherIndex()

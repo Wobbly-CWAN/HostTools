@@ -93,6 +93,7 @@ namespace HostTools
                 case ModDisconnectResult.NotAuthority: return Api.Result.NotHost;
                 case ModDisconnectResult.ThisMachine: return Api.Result.OwnMachine;
                 case ModDisconnectResult.NoPlayer: return Api.Result.NoPlayer;
+                case ModDisconnectResult.Unavailable: return Api.Result.Unavailable;
                 default: return Api.Result.Failed;
             }
         }
@@ -137,7 +138,7 @@ namespace HostTools
             {
                 var done = new HashSet<uint>();   // once per PC, guests included
                 foreach (var e in Roster.Read())
-                    if (!e.OnHostMachine && e.Id.Known && e.Id.Key == id.Key && e.Connection != null && !IsLeavingPc(e))
+                    if (!e.OnHostMachine && e.Id.Known && string.Equals(e.Id.Key, id.Key, StringComparison.OrdinalIgnoreCase) && e.Connection != null && !IsLeavingPc(e))
                         if (done.Add(e.Player.ConnectionId)) e.Player.Disconnect(HostToolsPlugin.Instance, null);
             }
             return Api.Result.Done;
@@ -148,6 +149,13 @@ namespace HostTools
             var b = BanStore.Remove(id);
             if (b == null) return Api.Result.NotBanned;
             AuditLog.Write(actor, "unban", $"{b.name} {id}".Trim(), "");
+            return Api.Result.Done;
+        }
+
+        internal static Api.Result UnbanRecord(BanRecord b, string actor)
+        {
+            if (!BanStore.RemoveRecord(b)) return Api.Result.NotBanned;
+            AuditLog.Write(actor, "unban", $"{b.name} {b.Key}".Trim(), "");
             return Api.Result.Done;
         }
 

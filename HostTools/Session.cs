@@ -43,7 +43,7 @@ namespace HostTools
                 _lostAt = -1f;
                 if (_hosting) return;
                 _hosting = true;
-                CustomSession.OnHostStarted(GameRefs.HostedFilter() == WobblyNetworkFilter.Game);
+                CustomSession.OnHostStarted(GameAccess.HostedFilter() == WobblyNetworkFilter.Game);
                 Raise(Started, "session start");
                 return;
             }

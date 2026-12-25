@@ -1,5 +1,3 @@
-using System;
-using System.Collections;
 using BepInEx;
 using BepInEx.Logging;
 using ModdingToolkit;
@@ -13,7 +11,7 @@ namespace HostTools
     /// vanilla (D86).
     /// </summary>
     [BepInPlugin(MyPluginInfo.PLUGIN_GUID, MyPluginInfo.PLUGIN_NAME, MyPluginInfo.PLUGIN_VERSION)]
-    [BepInDependency("cwan.moddingtoolkit", "0.4.10")]
+    [BepInDependency(ModdingToolkitPlugin.PluginGuid, MyPluginInfo.TOOLKIT_MIN)]
     [ModNetwork(NetworkSide.Host)]
     [TestedGameVersions("1.2.0.0")]
     public sealed class HostToolsPlugin : ToolkitMod
@@ -33,6 +31,7 @@ namespace HostTools
             L = Logger;
             Settings.Bind(Config);
             GameRefs.Init();
+            GameAccess.Init();
             AuditLog.Init();
             BanStore.Init();
 
@@ -98,19 +97,6 @@ namespace HostTools
             PhoneBoxRule.Reset();
             TravelRule.Reset();
             GuestJoins.Reset();
-        }
-
-        /// <summary>Runs <paramref name="action"/> after <paramref name="seconds"/> of real time, on the main thread, guarded.</summary>
-        internal static void After(float seconds, string what, Action action)
-        {
-            if (Instance == null) return;
-            Instance.StartCoroutine(Instance.AfterRoutine(seconds, what, action));
-        }
-
-        private IEnumerator AfterRoutine(float seconds, string what, Action action)
-        {
-            yield return new WaitForSecondsRealtime(seconds);
-            ModSafe.Run(this, what, action);
         }
     }
 }

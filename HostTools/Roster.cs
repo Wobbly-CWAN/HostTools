@@ -34,14 +34,14 @@ namespace HostTools
             if (!Session.IsOnlineHost) return list;
             foreach (var p in Net.Players)
             {
-                var pc = p.GameController as PlayerController;
+                var pc = ModInterop.As<PlayerController>(p.GameController);
                 if (pc == null) continue;
                 var conn = pc.networkObject?.GetOwner();
                 list.Add(new PlayerEntry
                 {
                     Player = p,
                     Connection = conn,
-                    Id = PlatformIds.Of(conn),
+                    Id = p.IsLocal ? PlatformIds.OfPlayer(p) : PlatformIds.Of(conn),
                     Name = string.IsNullOrEmpty(p.Name) ? "Player " + p.Id : p.Name,
                     LocalId = p.LocalPlayerId,
                     OnHostMachine = p.IsLocal || conn == null || conn.Me,

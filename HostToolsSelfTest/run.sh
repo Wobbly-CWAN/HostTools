@@ -13,15 +13,17 @@ case "${1:-eos}" in
   *) echo "usage: $0 [eos|steam]" >&2; exit 2 ;;
 esac
 feed="$repo/local-feed"
-tk="${TK:-$feed/ModdingToolkit-dc3aa7c-game.dll}"
-kit="${KIT:-$feed/ModdingToolkit.Testing-dc3aa7c.dll}"
+tk="${TK:-$feed/ModdingToolkit-dbb8b3f-game.dll}"
+kit="${KIT:-$feed/ModdingToolkit.Testing-dbb8b3f.dll}"
 # The HostTools csproj pins the toolkit package; TOOLKIT_DEV=<version> overrides it.
-pkg=(); [ -n "${TOOLKIT_DEV:-}" ] && pkg=(-p:ToolkitVersion="$TOOLKIT_DEV")
+pkg=(); [ -n "${TOOLKIT_DEV:-}" ] && pkg=(-p:ToolkitPackageVersion="$TOOLKIT_DEV" -p:ToolkitVersion="${TOOLKIT_DEV%%-*}" -p:RestoreConfigFile="$repo/NuGet.dev.Config")
 : "${WINHOST:?set WINHOST in local.env}" "${GAME_REF_COPY:?set GAME_REF_COPY in local.env}" "${WIN_RUNNER:?set WIN_RUNNER in local.env}"
 
 (cd "$repo" && dotnet build HostTools/HostTools.csproj -c Release ${pkg[@]+"${pkg[@]}"}) > /tmp/hosttools-build.log 2>&1 \
   || { echo "Host Tools build failed, see /tmp/hosttools-build.log" >&2; exit 1; }
-(cd "$repo" && dotnet build HostToolsSelfTest/HostToolsSelfTest.csproj -c Release -p:WobblyLifeDir="$GAME_REF_COPY" -p:ToolkitDll="$tk" -p:KitDll="$kit") > /tmp/hosttools-selftest-build.log 2>&1 \
+# The SDK builds from Wobbly Life_Data when a copy has both folders; the self-test needs the Crossplay exe's game files.
+ref=$(mktemp -d); ln -s "$GAME_REF_COPY/Wobbly Life_EOS_Data" "$ref/Wobbly Life_EOS_Data"
+(cd "$repo" && dotnet build HostToolsSelfTest/HostToolsSelfTest.csproj -c Release -f net472 -p:WobblyLifeDir="$ref" -p:KitDll="$kit" ${pkg[@]+"${pkg[@]}"}) > /tmp/hosttools-selftest-build.log 2>&1 \
   || { echo "Self-test build failed, see /tmp/hosttools-selftest-build.log" >&2; exit 1; }
 
 cd "$(dirname "$WIN_RUNNER")"

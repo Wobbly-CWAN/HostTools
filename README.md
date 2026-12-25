@@ -2,7 +2,7 @@
 
 Bigger online games for Wobbly Life, and tools for the host to run them. Only the host needs the mod: everyone else joins with the plain game.
 
-Needs [ModdingToolkit](https://github.com/Wobbly-CWAN/ModdingToolkit) 0.4.10 or later. Game 1.2, the Steam exe and the Crossplay exe.
+Needs [ModdingToolkit](https://github.com/Wobbly-CWAN/ModdingToolkit) 0.6.0 or later. Game 1.2: the Steam exe, the Crossplay exe and PC Game Pass.
 
 ## Custom games only
 
@@ -77,25 +77,37 @@ All under `BepInEx/config/`:
 - `HostTools/bans.json`: the bans, for this PC's games in every world. The previous version is kept as `bans.json.bak`. A file that can't be read is copied aside and logged, never silently replaced.
 - `HostTools/audit.log`: one line per action (UTC time, who, what, target, reason), tab-separated, and one per console command in a custom game: what `cmd <command>`, reason `<how it ended> | <the line>`; who says `(console)`, `(console, from <PC>)` or `(reported by <PC>)` for a line the player's own PC ran and only reported. At 1 MB it moves to `audit.1.log`.
 
+## PC Game Pass
+
+A Game Pass host uses the `HostTools-IL2CPP` zip from the releases page, with BepInEx 6 (IL2CPP) and ModdingToolkit's `ModdingToolkit-IL2CPP` zip. It isn't in CKAN yet. A Game Pass player who only joins needs nothing, as on any exe.
+
+| Feature | On a Game Pass host |
+|---|---|
+| Custom Game window, cap up to 16, live cap while hosting | Works |
+| Lobby name in the browser, friends only | Works |
+| Close joins, and refusing split-screen guests on other PCs | Works |
+| Players list with each PC's Epic ID | Works |
+| Kick a whole PC with a message, and rejoin | Works |
+| Kick only one split-screen guest | Not available yet: kick the whole PC |
+| Ban, ban by ID, unban, audit log | Works |
+| Staff-only trips | Works |
+| Phone-box wait | Works |
+| Time lock | Works; a game change that skips the lock's hook could get through |
+| Weather lock | Works with a delay, see below |
+| Announcements and console commands | Works |
+| The host's own split-screen guests | Not possible: Game Pass needs an Xbox user per player |
+
+The weather lock on Game Pass can't stop a weather change as it happens. It puts the locked weather back afterwards, so other weather can show for up to about half a second.
+
 ## For other mods
 
 `HostTools.Api` (`ApiVersion` 1): `Kick` (whole PC, or with a `KickScope`), `Ban` (a player, or a platform and ID), `Unban`, `IsBanned`, `Audit`, `ReadAudit`, and the events `PlayerKicked` and `PlayerBanned`. Platforms are `"Steam"`, `"Epic"` and `"DirectIp"`. Main thread only; nothing throws. Depend on it with `[BepInDependency("cwan.hosttools")]` and check `ApiVersion`.
 
-## Build
+## Building
 
-Needs the .NET SDK (8 or newer).
+`dotnet build HostTools/HostTools.csproj -c Release` builds both editions with WobblyCWAN.Sdk: `net472` for Steam and `net6.0` for PC Game Pass. Game types come from the `WobblyLife.GameLibs` and `WobblyLife.Interop` packages; `-p:WobblyLifeDir="<game folder>"` builds the Steam edition against a local install. Edition-specific code lives in `HostTools/Mono/` and `HostTools/Il2Cpp/`.
 
-```
-dotnet build HostTools/HostTools.csproj -c Release
-```
-
-The game's types come from the `WobblyLife.GameLibs` package (the Steam exe's). Anything private, and everything only the Crossplay exe has, is reached by reflection, so one DLL runs on both exes.
-
-The toolkit version is `ToolkitVersion` in the csproj (now `0.4.10`, from nuget.org). `-p:ToolkitVersion=<version>` builds against another one. A dev version (`-dev.` in it) restores from `local-feed/` through `NuGet.dev.Config` by itself; link the feed first: `ln -s <folder with WobblyCWAN.ModdingToolkit.<version>.nupkg> local-feed`.
-
-`-p:RestoreAdditionalProjectSources` alone doesn't work here: the package source mapping in `NuGet.Config` sends every package to nuget.org (NU1102).
-
-To build against a local install instead of the package: `-p:WobblyLifeDir="<game folder>"`, and `-p:DeployToGame=true` to also copy the DLL into its `BepInEx/plugins/HostTools/`.
+The toolkit version is `ToolkitVersion` in the csproj (now `0.6.0`, from nuget.org). A dev toolkit: `-p:ToolkitPackageVersion=<version> -p:RestoreConfigFile=<repo>/NuGet.dev.Config`, with the feed linked first (`ln -s <folder with WobblyCWAN.ModdingToolkit.<version>.nupkg> local-feed`).
 
 ## Self-test
 
@@ -108,9 +120,9 @@ HostToolsSelfTest/run.sh eos      # Wobbly Life_EOS.exe (Crossplay)
 HostToolsSelfTest/run.sh steam    # Wobbly Life.exe
 ```
 
-It builds both projects, deploys the toolkit, the test kit, Host Tools and the test to the laptop's test copy, runs the game until the `RESULT` line, and puts the copy back. The test's own build needs `-p:WobblyLifeDir=<a game copy with Wobbly Life_EOS_Data>`; the toolkit and kit DLLs default to `local-feed/` (the 0.4.10 release DLL and the test kit built from tag v0.4.10 (`ModdingToolkit-dc3aa7c-game.dll`, `ModdingToolkit.Testing-dc3aa7c.dll`); `TK=` and `KIT=` override them). `TOOLKIT_DEV=<version>` builds Host Tools against another toolkit version.
+It builds both projects, deploys the toolkit, the test kit, Host Tools and the test to the laptop's test copy, runs the game until the `RESULT` line, and puts the copy back. Both tests build for both editions, like the mod, with `-p:KitDir=<ModdingToolkit/src/ModdingToolkit.Testing/bin/Release>`; their Steam edition also needs `-p:WobblyLifeDir=<a folder holding only Wobbly Life_EOS_Data, a link is enough>`. The toolkit and kit DLLs the run deploys default to `local-feed/` (the 0.6.0 release DLL and the test kit built from tag v0.6.0, as `ModdingToolkit-dbb8b3f-game.dll` and `ModdingToolkit.Testing-dbb8b3f.dll`; `TK=` and `KIT=` override them). `TOOLKIT_DEV=<version>` builds Host Tools against another toolkit version.
 
-**Desktop.** The same test runs on a Linux PC under Proton with the toolkit's `tools/selftest/run.sh`, from the ModdingToolkit repo, with Steam logged on. Build Host Tools and the test first (`HostToolsSelfTest.csproj` with the same `-p:ToolkitDll` and `-p:KitDll` as the two DLLs deployed here). Run it once for `"Wobbly Life_EOS.exe"` and once for `"Wobbly Life.exe"`:
+**Desktop.** The same test runs on a Linux PC under Proton with the toolkit's `tools/selftest/run.sh`, from the ModdingToolkit repo, with Steam logged on. Build Host Tools and the test first (`HostToolsSelfTest.csproj` with `-f net472` and `-p:KitDll` set to the kit DLL deployed here). Run it once for `"Wobbly Life_EOS.exe"` and once for `"Wobbly Life.exe"`:
 
 ```
 flock -o /tmp/wobbly-life-selftest.lock env LOCK=/tmp/wobbly-life-selftest.hosttools-inner.lock \
@@ -122,7 +134,7 @@ The outer `flock` queues behind other game runs on the same PC; the runner gets 
 
 ### Two-PC test
 
-`HostToolsNetTest/` is the same idea between two PCs, on the testing kit's network mode over direct IP (Steam exe): the host runs Host Tools and the test, the client runs the test only, so it stays a vanilla client as far as Host Tools goes. The host drives Host Tools through its console and Server menu; the client does what a player does and reads its own screen. In order:
+`HostToolsNetTest/` is the same idea between two PCs, on the testing kit's network mode over direct IP (Steam exe) or EOS (the Crossplay exe and Game Pass): the host runs Host Tools and the test, the client runs the test only, so it stays a vanilla client as far as Host Tools goes. The host drives Host Tools through its console and Server menu; the client does what a player does and reads its own screen. In order:
 
 1. Cap 8; the client joins with 3 split-screen guests (5 players). Close joins (Server menu; the console has no command for it), and the console's `config ... Server.MaxPlayers 5` closing the full lobby; both open again.
 2. `players`: all 5 grouped in 2 PCs, guests marked, one DirectIp ID (the client's address) for the client's 4 players.
@@ -140,12 +152,16 @@ Cases 9 to 12 are a big lobby of 7 players (the host's 3, the client's 4):
 
 They run between 5 and 6 (6 stays the last of the Steam cases).
 
+13. Edition extras, run last: Host Tools' log has no refused or switched-off line, the session as the browser sees it (EOS), the live cap, the time and weather locks, close joins.
+
+On a Game Pass host, 3 expects `Unavailable` for the one-guest kick, and 7 to 12 are skipped.
+
 Cases 7 and 8 test Host Tools against Cheats Menu (its locks and travel rule, and a Cheats Menu spawn during the phone-box wait). They run only with Cheats Menu on both PCs (`Only = 7,8`; without it they log SKIP).
 
 It backs up and restores bans.json and audit.log and puts back every setting it changes. Build, then run from the ModdingToolkit repo with its `tools/selftest/twopc.sh` (the host copy needs Steam running; the laptop is the client):
 
 ```
-dotnet build HostToolsNetTest/HostToolsNetTest.csproj -c Release -p:WobblyLifeDir=<a game 1.2 copy>
+dotnet build HostToolsNetTest/HostToolsNetTest.csproj -c Release -p:KitDir=<kit bin/Release> -p:WobblyLifeDir=<a folder with only Wobbly Life_EOS_Data>
 T=<repo>/HostToolsNetTest/bin/Release/net472/HostToolsNetTest.dll
 HOST_DLL=$T CLIENT_DLL=$T HOST_GUID=cwan.hosttools.nettest CLIENT_GUID=cwan.hosttools.nettest \
 HOST_TK=<toolkit dll> CLIENT_TK=<toolkit dll> HOST_KIT=<kit dll> CLIENT_KIT=<kit dll> \

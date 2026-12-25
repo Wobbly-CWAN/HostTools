@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 (2026-12-25)
+
+Needs ModdingToolkit 0.6.0. Game 1.2: the Steam exe, the Crossplay exe and PC Game Pass.
+- PC Game Pass build (`HostTools-IL2CPP` zip), so a Game Pass player can host. Each PC is listed with its Epic ID. The README has what works there.
+- On a Game Pass host, kicking only one split-screen guest isn't possible yet (`Api.Result.Unavailable`): kick the whole PC. The weather lock there puts the locked weather back within about half a second.
+- The host's own PC shows its platform ID in the players list.
+- bans.json from 0.1.0 is read as it is; an IPv6 ban's scope is dropped and saved so with the next change.
+- Any listed ban can be unbanned, also one whose ID isn't valid.
+- `Api.Ban`, `Unban` and `IsBanned` by ID check the ID's shape.
+- The travel rule and the phone box run on the toolkit's RPC rules.
+
 ## 0.1.0 (2026-12-24)
 
 Needs ModdingToolkit 0.4.10. Game 1.2, both exes (Steam and Crossplay).

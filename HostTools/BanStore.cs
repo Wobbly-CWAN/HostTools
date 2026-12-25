@@ -66,8 +66,23 @@ namespace HostTools
             {
                 var f = FromJson(File.ReadAllText(FilePath, Encoding.UTF8));
                 _file = f;
-                foreach (var b in f.bans.Where(b => b != null && !string.IsNullOrEmpty(b.id))) ByKey[b.Key] = b;
+                int changed = 0;
+                var odd = new List<BanRecord>();
+                foreach (var b in f.bans.Where(b => b != null && !string.IsNullOrEmpty(b.id)))
+                {
+                    if (PlatformIds.TryParse(b.platform, b.id, out var pid))
+                    {
+                        string p = pid.Platform.ToString();
+                        if (b.platform != p || b.id != pid.Id) { changed++; b.platform = p; b.id = pid.Id; }   // in memory only
+                    }
+                    else odd.Add(b);
+                    ByKey[b.Key] = b;   // case-insensitive, as before: a later duplicate wins, as in 0.1.0
+                }
                 _file.bans = ByKey.Values.ToList();
+                if (changed > 0)
+                    HostToolsPlugin.L.LogInfo($"bans.json: {changed} ban ID(s) in an older form now read in today's (written so with the next ban or unban).");
+                foreach (var b in odd)
+                    HostToolsPlugin.L.LogWarning($"bans.json: the ban of '{b.name}' ({b.platform}) has an ID that isn't a valid {b.platform} ID; it matches nobody, and \"unban\" removes it.");
             }
             catch (Exception e)
             {
@@ -105,6 +120,17 @@ namespace HostTools
             _file.bans.Remove(b);
             Save();
             return b;
+        }
+
+        internal static int Count => ByKey.Count;
+
+        /// <summary>Removes this listed record, whatever its ID (also one that isn't valid); false if it isn't listed.</summary>
+        internal static bool RemoveRecord(BanRecord b)
+        {
+            if (b == null || !_file.bans.Remove(b)) return false;
+            if (ByKey.TryGetValue(b.Key, out var x) && ReferenceEquals(x, b)) ByKey.Remove(b.Key);
+            Save();
+            return true;
         }
 
         // Hand-written (MiniJson): JsonUtility drops the list in a plugin loaded at run time.

@@ -8,12 +8,6 @@ using UnityEngine;
 
 namespace HostTools
 {
-    /// <summary>The handle HostTools holds in the game's joinable set. Its type name lets a test find it.</summary>
-    internal sealed class JoinHandle
-    {
-        public override string ToString() => "Host Tools close-joins hold";
-    }
-
     /// <summary>
     /// Closes the lobby to new players with HostTools' own handle in <c>HawkNetworkManager.SetJoinable</c>, so the game's handles
     /// (GameInstance's count check, travel, the tutorial) stay untouched: the lobby is joinable only when no handle holds it.
@@ -23,7 +17,7 @@ namespace HostTools
     /// </summary>
     internal static class Joins
     {
-        internal static readonly JoinHandle Handle = new JoinHandle();
+        internal static readonly object Handle = GameAccess.NewJoinHandle();
         private static bool _held;
 
         /// <summary>The host's "Close joins" switch. Resets when the session ends.</summary>
@@ -50,7 +44,7 @@ namespace HostTools
             catch (Exception e) { ModSafe.Report(HostToolsPlugin.Instance, "split-screen number", e); }
             bool hold = Closed || count >= hn.GetMaxPlayerCount();
             if (hold == _held) return;
-            hn.SetJoinable(Handle, !hold);
+            GameAccess.SetJoinable(hn, Handle, !hold);
             _held = hold;
         }
 
@@ -63,17 +57,10 @@ namespace HostTools
         // serverInformation.maxPlayers is set once, at server start; the live cap has to be written there and sent again.
         private static void SyncServerInformation(HawkNetworkManager hn, int count)
         {
-            if (count <= 0 || GameRefs.ServerInformation == null) return;   // loading between worlds: keep the last number
+            if (count <= 0) return;   // loading between worlds: keep the last number
             int e = GuestNumber(count, hn.GetMaxPlayerCount());
-            var info = hn.GetServerInformation();
-            int old = info.maxPlayers;
-            if (old == e) return;
-            info.maxPlayers = (byte)e;
-            GameRefs.ServerInformation.SetValue(hn, info);
-            // The game's own send at connect (HawkNetworkManager.cs:496); 16 = ServerInfo.
-            if (GameRefs.Connections?.GetValue(hn) is List<HawkConnection> conns)
-                hn.HawkSendMessage(HawkDeliveryMethod.Reliable, 16, info.SerializeNonAlloc(), conns);
-            HostToolsPlugin.L.LogInfo($"Split-screen joins: the game's number {old} -> {e}.");
+            if (GameAccess.SetServerInfoMax(hn, e, out int old))
+                HostToolsPlugin.L.LogInfo($"Split-screen joins: the game's number {old} -> {e}.");
         }
 
         /// <summary>Takes the handle out of the game's set. Called when the session ends.</summary>
@@ -84,10 +71,9 @@ namespace HostTools
             _held = false;
             var hn = Session.Manager;
             if (hn == null) return;
-            if (!hn.IsOffline()) { hn.SetJoinable(Handle, true); return; }
+            if (!hn.IsOffline()) { GameAccess.SetJoinable(hn, Handle, true); return; }
             // SetJoinable does nothing offline; take the handle out directly and reopen if it was the last one.
-            if (GameRefs.JoinableHandles?.GetValue(hn) is HashSet<object> set && set.Remove(Handle) && set.Count == 0)
-                GameRefs.SetJoinableForced?.Invoke(hn, new object[] { true });
+            GameAccess.RemoveJoinHandle(hn, Handle);
         }
 
         /// <summary>The game's own joinable flag (false while any handle holds the lobby closed).</summary>
@@ -113,8 +99,8 @@ namespace HostTools
 
         internal static void Init(HostToolsPlugin plugin)
         {
-            Patches = ModPatches.Group(plugin, "Split-screen joins", g => g.Harmony.Patch(
-                g.Method(typeof(LocalPlayerManager), "ServerRequestLocalPlayerJoin", typeof(ArraySegment<byte>), typeof(HawkConnection)),
+            Patches = ModPatches.Group(plugin, "Split-screen joins", g => g.Patch(
+                g.Method(typeof(LocalPlayerManager), "ServerRequestLocalPlayerJoin", typeof(GameSegment), typeof(HawkConnection)),
                 prefix: new HarmonyMethod(typeof(GuestJoins), nameof(Prefix))));
             if (!Patches.Active)
                 HostToolsPlugin.L.LogWarning("Close joins and a full lobby don't refuse split-screen guests from PCs already in on this game version: " + Patches.Error);

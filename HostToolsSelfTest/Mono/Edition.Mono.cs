@@ -1,0 +1,74 @@
+// The Steam (Mono) side of the calls whose shape differs between the editions. Il2Cpp/Edition.Il2Cpp.cs has the same names.
+#pragma warning disable CWAN005, CWAN006
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using HarmonyLib;
+using HawkNetworking;
+using ModdingToolkit;
+using UnityEngine;
+
+namespace HostToolsSelfTest
+{
+    internal static class Edition
+    {
+        internal static void SetActiveSlot(Action then, int slot) => SaveGameManager.Instance.SetActiveSlot(s => then(), slot);
+
+        /// <summary>Hooks Unity's log (where the console's replies and the game's own lines go).</summary>
+        internal static void HookUnityLog(Action<string, string, LogType> line) => Application.logMessageReceived += (msg, trace, type) => line(msg, trace, type);
+
+        /// <summary>A game list as a sequence for LINQ (a plain List here, an Il2CppSystem one on Game Pass).</summary>
+        internal static IEnumerable<T> Seq<T>(List<T> l) => l ?? Enumerable.Empty<T>();
+
+        /// <summary>Whether Host Tools' close-joins handle is in the game's joinable set (a private field).</summary>
+        internal static bool HoldsJoinLock(HawkNetworkManager hn)
+        {
+            object handle = AccessTools.Field(AccessTools.TypeByName("HostTools.Joins"), "Handle").GetValue(null);
+            var set = (HashSet<object>)AccessTools.Field(typeof(HawkNetworkManager), "joinableLockHandles").GetValue(hn);
+            return set.Any(h => ReferenceEquals(h, handle));
+        }
+
+        /// <summary>The index of the weather that's on now, or -1.</summary>
+        internal static int WeatherIndex(WeatherSystem w) => Array.IndexOf(w.GetAllWeatherData(), w.GetCurrentWeatherData());
+
+        internal static void SetWeather(WeatherSystem w, int index) => w.ServerSetWeatherByIndex(index, true);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static string InviteCode() => EOSSessionManager.InviteCode;
+
+        /// <summary>The network manager's CrossplayEnabled; true when it can't be read.</summary>
+        internal static bool Crossplay(HawkNetworkManager hn) => !(AccessTools.Field(hn.GetType(), "CrossplayEnabled")?.GetValue(hn) is bool b) || b;
+
+        /// <summary>Looks the session up by invite code (Crossplay exe only); <paramref name="done"/> gets its description and whether one was found.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void FindSession(string code, bool crossplay, Action<string, bool> done)
+        {
+            EOSSessionManager.FindSessionByInviteCode(code, crossplay, (sessions, success) =>
+            {
+                var s = sessions != null && sessions.Length > 0 ? sessions[0] : default;
+                string text = sessions == null || sessions.Length == 0 ? $"invite code '{code}': no session"
+                    : $"MaxPlayers {s.MaxPlayers}, CurrentPlayers {s.CurrentPlayers}, IsJoinable {s.IsJoinable}, IsFriendsOnly {s.IsFriendsOnly}, LobbyName '{s.LobbyName}'";
+                done(text, success && sessions != null && sessions.Length > 0);
+            });
+        }
+
+        internal static bool BJoinable(HawkNetworkManager hn) => AccessTools.Field(hn.GetType(), "bJoinable")?.GetValue(hn) is bool b && b;
+
+        internal static void SteamLobby(HawkNetworkManager hn, out object max, out string playerMax)
+        {
+            max = null; playerMax = null;
+            var f = AccessTools.Field(hn.GetType(), "lobby");
+            if (f == null) return;
+            object lobby = f.GetValue(hn);
+            max = lobby.GetType().GetProperty("MaxMembers")?.GetValue(lobby);
+            playerMax = lobby.GetType().GetMethod("GetData", new[] { typeof(string) })?.Invoke(lobby, new object[] { "playermaxcount" }) as string;
+        }
+
+        internal static string SteamLobbyName(HawkNetworkManager hn)
+        {
+            object lobby = AccessTools.Field(hn.GetType(), "lobby")?.GetValue(hn);
+            return lobby?.GetType().GetMethod("GetData", new[] { typeof(string) })?.Invoke(lobby, new object[] { "lobbyname" }) as string;
+        }
+    }
+}

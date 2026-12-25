@@ -1,62 +1,24 @@
-<Project Sdk="Microsoft.NET.Sdk">
-
+<Project Sdk="WobblyCWAN.Sdk/0.2.0">
+  <!-- Built with WobblyCWAN.Sdk for Steam (net472) and PC Game Pass (net6.0); see its README for the settings.
+       Game references: WobblyLife.GameLibs and WobblyLife.Interop by default, -p:WobblyLifeDir=<install> for a local install. -->
   <PropertyGroup>
-    <TargetFramework>net472</TargetFramework>
-    <LangVersion>latest</LangVersion>
     <!-- The DLL file name must equal the assembly name (BepInEx Chainloader constraint). -->
     <AssemblyName>HostTools</AssemblyName>
     <RootNamespace>HostTools</RootNamespace>
     <Product>HostTools</Product>
-    <Version>0.1.0</Version>
-    <!-- Used by BepInEx.PluginInfoProps to generate MyPluginInfo. -->
+    <Version>0.2.0</Version>
     <BepInExPluginGuid>cwan.hosttools</BepInExPluginGuid>
     <BepInExPluginName>Host Tools</BepInExPluginName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>
-    <!-- The toolkit this builds against. A dev pin restores from local-feed/ by itself (below), so a plain dotnet build works;
-         -p:ToolkitVersion=<version> still overrides (README, "Build"). -->
-    <ToolkitVersion Condition="'$(ToolkitVersion)' == ''">0.4.10</ToolkitVersion>
-    <!-- A dev toolkit restores from local-feed/ (a link to scratch/local-feed, gitignored) through NuGet.dev.Config. -->
-    <RestoreConfigFile Condition="'$(RestoreConfigFile)' == '' And $(ToolkitVersion.Contains('-dev.'))">$(MSBuildThisFileDirectory)../NuGet.dev.Config</RestoreConfigFile>
+    <!-- The oldest toolkit the mod needs: the package it builds against, MyPluginInfo.TOOLKIT_MIN and the netkan's
+         min_version. A toolkit build that isn't on nuget.org yet: -p:ToolkitPackageVersion=0.6.0-dev.<stamp> with a
+         NuGet config that has its feed (-p:RestoreConfigFile=...). -->
+    <ToolkitVersion>0.6.0</ToolkitVersion>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- BepInEx.Core and UnityEngine.Modules come in through the toolkit package. -->
-    <PackageReference Include="WobblyCWAN.ModdingToolkit" Version="$(ToolkitVersion)" />
-    <PackageReference Include="BepInEx.PluginInfoProps" Version="2.1.0" PrivateAssets="all" />
-    <PackageReference Include="BepInEx.Analyzers" Version="1.0.8" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <GameReference Include="Game;Utils;HawkNetworking;Unity.Localization" />
+    <GameReference Include="EOS" Edition="GamePass" />
   </ItemGroup>
-
-  <!-- Game types. By default the WobblyLife.GameLibs package (the Steam exe's assemblies, stripped, publicized, compile-time only).
-       Publicized but WITHOUT IgnoresAccessChecksTo: touching a private member compiles, then fails at JIT time in game.
-       Private members, and everything only the Crossplay exe has (EOSSessionManager, EOSConnection), go through
-       reflection, resolved once in GameRefs. -->
-  <ItemGroup Condition="'$(WobblyLifeDir)' == ''">
-    <PackageReference Include="WobblyLife.GameLibs" Version="1.2.0" GeneratePathProperty="true" ExcludeAssets="all" PrivateAssets="all" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(WobblyLifeDir)' == ''">
-    <Reference Include="Game" HintPath="$(PkgWobblyLife_GameLibs)/lib/Game.dll" Private="false" />
-    <Reference Include="Utils" HintPath="$(PkgWobblyLife_GameLibs)/lib/Utils.dll" Private="false" />
-    <Reference Include="HawkNetworking" HintPath="$(PkgWobblyLife_GameLibs)/lib/HawkNetworking.dll" Private="false" />
-    <Reference Include="Unity.Localization" HintPath="$(PkgWobblyLife_GameLibs)/lib/Unity.Localization.dll" Private="false" />
-  </ItemGroup>
-
-  <!-- Or a local install, publicized at build time: -p:WobblyLifeDir="C:\path\to\Wobbly Life". -->
-  <ItemGroup Condition="'$(WobblyLifeDir)' != ''">
-    <PackageReference Include="BepInEx.AssemblyPublicizer.MSBuild" Version="0.4.3" PrivateAssets="all" ExcludeAssets="runtime" />
-    <Reference Include="Game" HintPath="$(WobblyLifeDir)/Wobbly Life_Data/Managed/Game.dll" Private="false" Publicize="true" />
-    <Reference Include="Utils" HintPath="$(WobblyLifeDir)/Wobbly Life_Data/Managed/Utils.dll" Private="false" Publicize="true" />
-    <Reference Include="HawkNetworking" HintPath="$(WobblyLifeDir)/Wobbly Life_Data/Managed/HawkNetworking.dll" Private="false" Publicize="true" />
-    <Reference Include="Unity.Localization" HintPath="$(WobblyLifeDir)/Wobbly Life_Data/Managed/Unity.Localization.dll" Private="false" />
-  </ItemGroup>
-
-  <!-- Opt-in copy into the game: needs BOTH -p:WobblyLifeDir=... and -p:DeployToGame=true. -->
-  <Target Name="DeployToGame" AfterTargets="Build" Condition="'$(DeployToGame)' == 'true' And '$(WobblyLifeDir)' != ''">
-    <ItemGroup>
-      <DeployFiles Include="$(OutDir)$(AssemblyName).dll;$(OutDir)$(AssemblyName).pdb;$(OutDir)$(AssemblyName).xml" />
-    </ItemGroup>
-    <Copy SourceFiles="@(DeployFiles)" DestinationFolder="$(WobblyLifeDir)/BepInEx/plugins/$(AssemblyName)" SkipUnchangedFiles="true" />
-  </Target>
-
 </Project>

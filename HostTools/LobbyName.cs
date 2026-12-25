@@ -29,7 +29,7 @@ namespace HostTools
         {
             Patches = ModPatches.Group(plugin, "Lobby name", g =>
             {
-                g.Harmony.Patch(g.Need(AccessTools.DeclaredMethod(typeof(WobblyNetworkManager), "OnServerCreated"), "WobblyNetworkManager.OnServerCreated"),
+                g.Patch(g.Need(AccessTools.DeclaredMethod(typeof(WobblyNetworkManager), "OnServerCreated"), "WobblyNetworkManager.OnServerCreated"),
                     postfix: new HarmonyMethod(typeof(LobbyName), nameof(OnServerCreatedPostfix)));
             });
             if (GameRefs.IsCrossplayExe)
