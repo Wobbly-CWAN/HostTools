@@ -31,7 +31,7 @@ namespace HostToolsNetTest
         /// <summary>Before the client is let in: the custom game is up with the cap from the config.</summary>
         protected override IEnumerator HostBeforeJoin()
         {
-            if (!_ready) yield break;
+            if (!_ready || _tripped) yield break;
             _runMark = DateTime.UtcNow;
             var hn = HawkNetworkManager.DefaultInstance;
             Check($"host: the custom game's cap is {Cap} (Host Tools' HostServer prefix, from the config)", hn != null && hn.GetMaxPlayerCount() == Cap, $"{hn?.GetMaxPlayerCount()}");
@@ -42,43 +42,84 @@ namespace HostToolsNetTest
         protected override IEnumerator HostCases()
         {
             if (!_ready) { Check("host: Host Tools is set up and its files backed up for the cases", false); yield break; }
-            if (NetOverEos) yield return Guard("0. the client's own platform ID", ClientIdCase(), 90f);
-            if (Want(1)) yield return Guard("1. cap and joins", CapAndJoins(), 400f);
-            if (Want(2)) yield return Guard("2. roster", RosterCase(), 120f);
-            bool gamePass = GameInfo.Flavour == BuildFlavour.GamePass;
-            if (Want(3))
+            foreach (var c in CasePlan())
             {
-                if (gamePass) yield return Guard("3a. kicking one remote guest is Unavailable on Game Pass", GuestKickUnavailableCase(), 120f);
-                else yield return Guard("3a. kick one remote guest (player only, console)", DropGuestCase(), 300f);
-                yield return Guard("3b. kick the whole PC with a message, then rejoin", KickCase(false), 600f);
+                if (_tripped) break;
+                if (c.Run == null) Skip(c.Name, c.Skipped);
+                else yield return UntilTripped(Guard(c.Name, c.Run(), c.Limit));
+                if (_tripped) break;   // this case didn't finish: it's reported as skipped with the rest
+                _casesDone++;
+                // Right after case 0 the client's ID is known (when it answered): rule B starts.
+                if (c.Name == ClientIdName) { _onlyKey = _clientKey; Judge(); }
             }
-            if (Want(4)) yield return Guard("4. phone box", PhoneBoxCase(), 400f);
-            if (Want(5)) yield return Guard("5. travel rule", TravelCase(), 240f);
-            if (!gamePass)
-            {
-                if (Want(9)) yield return Guard("9. big lobby: 7 players, the cap filled by split-screen, the roster", BigLobbyCase(), 600f);
-                if (Want(10)) yield return Guard("10. a 4-player job with 7 in the lobby", JobCase(), 480f);
-                if (Want(11)) yield return Guard("11. phone box with split-screen guests", GuestPhoneBoxCase(), 480f);
-                if (Want(12)) yield return Guard("12. kicks and rejoins in a big lobby", BigKickCase(), 1200f);
-            }
-            else
-                for (int n = 9; n <= 12; n++)
-                    if (Want(n)) Skip($"case {n}", "no split-screen guests on a Game Pass host");
-            if (Want(6)) yield return Guard("6. ban, refused rejoin, unban", BanCase(), 900f);
-            if (!gamePass)
-            {
-                if (Want(7)) yield return Guard("7. locks and the travel rule against Cheats Menu", CheatsMenuWorldCase(), 300f);
-                if (Want(8)) yield return Guard("8. Cheats Menu spawning during the phone-box wait", CheatsMenuSpawnCase(), 240f);
-            }
-            else
-                for (int n = 7; n <= 8; n++)
-                    if (Want(n)) Skip($"case {n}", "skipped on Game Pass");
-            if (Want(13)) yield return Guard("13. edition extras", EditionExtrasCase(), 400f);
 
-            yield return DropJoinedPlayers();   // the host's split-screen guests
+            if (!_tripped) yield return DropJoinedPlayers();   // the host's split-screen guests
+            _watching = false;
+            if (_tripped)
+            {
+                SkipRemainingCases();
+                var menu = new Outcome();
+                yield return Until(() => OnMainMenu, 120f, menu);
+                Check("stranger tripwire: the host is back on the main menu", menu.Ok, $"{menu.Seconds:F0} s");
+            }
             // Restore puts audit.log back, so the run's lines go to the test log here.
             Info("audit since the run started:");
             foreach (var line in HostSide.AuditSince(_runMark)) Info("audit: " + line);
+        }
+
+        private const string ClientIdName = "0. the client's own platform ID";
+        private int _casesDone;   // entries of CasePlan finished, in order
+
+        private sealed class PlannedCase
+        {
+            internal string Name, Skipped;
+            internal Func<IEnumerator> Run;   // null: left out, for the reason in Skipped
+            internal float Limit;
+        }
+
+        private List<PlannedCase> CasePlan()
+        {
+            var plan = new List<PlannedCase>();
+            void Add(string name, Func<IEnumerator> run, float limit) => plan.Add(new PlannedCase { Name = name, Run = run, Limit = limit });
+            void LeftOut(int n, string why) { if (Want(n)) plan.Add(new PlannedCase { Name = $"case {n}", Skipped = why }); }
+
+            if (NetOverEos) Add(ClientIdName, ClientIdCase, 90f);
+            if (Want(1)) Add("1. cap and joins", CapAndJoins, 400f);
+            if (Want(2)) Add("2. roster", RosterCase, 120f);
+            bool gamePass = GameInfo.Flavour == BuildFlavour.GamePass;
+            if (Want(3))
+            {
+                if (gamePass) Add("3a. kicking one remote guest is Unavailable on Game Pass", GuestKickUnavailableCase, 120f);
+                else Add("3a. kick one remote guest (player only, console)", DropGuestCase, 300f);
+                Add("3b. kick the whole PC with a message, then rejoin", () => KickCase(false), 600f);
+            }
+            if (Want(4)) Add("4. phone box", PhoneBoxCase, 400f);
+            if (Want(5)) Add("5. travel rule", TravelCase, 240f);
+            if (!gamePass)
+            {
+                if (Want(9)) Add("9. big lobby: 7 players, the cap filled by split-screen, the roster", BigLobbyCase, 600f);
+                if (Want(10)) Add("10. a 4-player job with 7 in the lobby", JobCase, 480f);
+                if (Want(11)) Add("11. phone box with split-screen guests", GuestPhoneBoxCase, 480f);
+                if (Want(12)) Add("12. kicks and rejoins in a big lobby", BigKickCase, 1200f);
+            }
+            else
+                for (int n = 9; n <= 12; n++) LeftOut(n, "no split-screen guests on a Game Pass host");
+            if (Want(6)) Add("6. ban, refused rejoin, unban", BanCase, 900f);
+            if (!gamePass)
+            {
+                if (Want(7)) Add("7. locks and the travel rule against Cheats Menu", CheatsMenuWorldCase, 300f);
+                if (Want(8)) Add("8. Cheats Menu spawning during the phone-box wait", CheatsMenuSpawnCase, 240f);
+            }
+            else
+                for (int n = 7; n <= 8; n++) LeftOut(n, "skipped on Game Pass");
+            if (Want(13)) Add("13. edition extras", EditionExtrasCase, 400f);
+            return plan;
+        }
+
+        /// <summary>After a trip: a SKIP line for the dropped case and every case after it, once.</summary>
+        private void SkipRemainingCases()
+        {
+            foreach (var c in CasePlan().Skip(_casesDone)) { Skip(c.Name, c.Skipped ?? "stranger tripwire"); _casesDone++; }
         }
 
         private IEnumerator ClientIdCase()

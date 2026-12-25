@@ -16,6 +16,8 @@
 // then the kit's leave. Kick and ban leave and rejoin inside one client step: the kit fails a client that drops its
 // connection between steps.
 //
+// Over EOS a stranger tripwire (Tripwire.cs) ends the run when anyone but the client is in the lobby.
+//
 // Data safety: bans.json and audit.log are copied aside before the run and put back after; every Host Tools setting the
 // test changes (from its own code or through the console) is put back in Restore.
 using System;
@@ -98,6 +100,8 @@ namespace HostToolsNetTest
                 Check("client: Host Tools isn't installed here (a vanilla client as far as Host Tools goes)", !here);
                 return;
             }
+            // Before hosting, so it covers the whole session (Tripwire.cs).
+            if (NetOverEos) StartCoroutine(WatchStrangers());
             Check("host: Host Tools is loaded", here, here ? mod.Info.Metadata.Version.ToString() : "");
             if (!here) return;
             _cfg = mod.Config;
@@ -119,7 +123,9 @@ namespace HostToolsNetTest
 
         protected override void Restore()
         {
+            _watching = false;
             if (!IsNetHost || _cfg == null) return;
+            if (_tripped && _ready) SkipRemainingCases();   // tripped before the cases started
             try { _unwatch?.Invoke(); } catch (Exception e) { Info("unwatching Host Tools' events failed: " + e.Message); }
             foreach (var kv in _saved)
             {
