@@ -263,10 +263,13 @@ namespace HostTools
         internal static void SetFriendsOnly(bool on, string actor)
         {
             var opts = SaveGameManager.InstanceExists ? SaveGameManager.InstanceRaw.GetOptionsData() : null;
-            if (opts == null || opts.bOnlyFriends == on) return;
+            if (opts == null) return;
+            bool changed = opts.bOnlyFriends != on;
             opts.bOnlyFriends = on;
-            if (!Session.IsOnlineHost) return;   // on the main menu the option is all there is; hosting applies it
-            Session.Manager?.SetPublicType(on ? HawkPublicType.FriendsOnly : HawkPublicType.Public);
+            if (Net.InSession && !Session.IsOnlineHost) return;   // a guest or an offline world: hosting applies it later
+            string problem = Privacy.Sync();   // on the main menu too: the Crossplay session is created from the manager's value
+            if (problem != null) HostToolsPlugin.L.LogWarning("Friends only: " + problem);
+            if (!changed || !Session.IsOnlineHost) return;
             AuditLog.Write(actor, on ? "friends only" : "public lobby", "", "");
         }
     }

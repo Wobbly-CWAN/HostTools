@@ -37,6 +37,12 @@ namespace HostTools
         internal static IEnumerable<MethodBase> HostServerTargets(PatchGroup g) =>
             new MethodBase[] { g.Method(typeof(GameCoreNetworkManager), "HostServer", typeof(int)) };
 
+        internal static HawkPublicType? PublicTypeOf(HawkNetworkManager hn) => hn.publicType;
+
+        internal static bool JoiningLobby(HawkNetworkManager hn) => false;
+
+        internal static MethodBase LobbyCreatedTarget(PatchGroup g) => null;   // no Steam lobby on Game Pass
+
         internal static List<string> SetMaxPlayersFields(HawkNetworkManager hn, int cap)
         {
             var done = new List<string>();

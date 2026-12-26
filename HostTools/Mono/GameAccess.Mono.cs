@@ -27,6 +27,7 @@ namespace HostTools
     internal static class GameAccess
     {
         private static FieldInfo _previousFilter;          // WobblyNetworkManager.previousFilter (the filter of the game being hosted)
+        private static FieldInfo _publicType;              // HawkNetworkManager.publicType
         private static FieldInfo _joinableHandles;         // HawkNetworkManager.joinableLockHandles
         private static FieldInfo _joinableFlag;            // HawkNetworkManager.bJoinable
         private static MethodInfo _setJoinableForced;      // HawkNetworkManager.SetJoinableForced(bool)
@@ -40,6 +41,7 @@ namespace HostTools
         {
             _previousFilter = GameRefs.Need(AccessTools.Field(typeof(WobblyNetworkManager), "previousFilter"), "WobblyNetworkManager.previousFilter",
                 "telling the island's games from the arcade's (both count as custom)");
+            _publicType = GameRefs.Need(AccessTools.Field(typeof(HawkNetworkManager), "publicType"), "HawkNetworkManager.publicType", "starting custom games (who can join can't be checked)");
             _joinableHandles = GameRefs.Need(AccessTools.Field(typeof(HawkNetworkManager), "joinableLockHandles"), "HawkNetworkManager.joinableLockHandles",
                 "releasing the close-joins hold after a session that ended offline");
             _joinableFlag = GameRefs.Need(AccessTools.Field(typeof(HawkNetworkManager), "bJoinable"), "HawkNetworkManager.bJoinable", "the joinable read-out");
@@ -78,6 +80,16 @@ namespace HostTools
             if (steamHost != null) list.Add(steamHost);
             return list;
         }
+
+        /// <summary>Who can join, as the manager has it; null when it can't be read.</summary>
+        internal static HawkPublicType? PublicTypeOf(HawkNetworkManager hn) => _publicType?.GetValue(hn) is HawkPublicType t ? t : (HawkPublicType?)null;
+
+        /// <summary>The Crossplay exe also makes a Steam lobby when it joins a session without one, for that session's other Steam players.</summary>
+        internal static bool JoiningLobby(HawkNetworkManager hn) => AccessTools.Field(hn.GetType(), "isJoiningLobby")?.GetValue(hn) is bool b && b;
+
+        /// <summary>The Steam lobby's create callback (both exes; the Crossplay exe's lobby carries its Steam players).</summary>
+        internal static MethodBase LobbyCreatedTarget(PatchGroup g) =>
+            g.Need(AccessTools.DeclaredMethod(AccessTools.TypeByName("SteamP2PNetworkManager"), "OnLobbyCreated"), "SteamP2PNetworkManager.OnLobbyCreated");
 
         /// <summary>Every maxPlayers field of the manager (the Crossplay exe's has an int shadowing a uint). Returns the names set.</summary>
         internal static List<string> SetMaxPlayersFields(HawkNetworkManager hn, int cap)

@@ -16,6 +16,13 @@ namespace HostTools
             ModHostSetup.AddSection(plugin, Title, Build);
             ModHostSetup.BeforeHost += ctx => ModSafe.Run(plugin, "custom game start", () =>
             {
+                string problem = Privacy.Problem();
+                if (problem != null)
+                {
+                    HostToolsPlugin.L.LogError("Custom game not started, its privacy can't be set: " + problem);
+                    ctx.Cancel("Host Tools couldn't set who can join: " + problem + ".");
+                    return;
+                }
                 HostToolsPlugin.L.LogInfo($"Custom game from the window: save slot {ctx.Slot}, max players {Cap.Wanted}, friends only {ServerMenu.FriendsOnly()}.");
                 AuditLog.Write("host", "custom game", "", $"slot {ctx.Slot}, max players {Cap.Wanted}, {(ServerMenu.FriendsOnly() ? "friends only" : "public")}");
             });

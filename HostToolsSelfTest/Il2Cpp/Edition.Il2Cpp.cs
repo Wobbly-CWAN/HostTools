@@ -16,6 +16,10 @@ namespace HostToolsSelfTest
         internal static void SetActiveSlot(Action then, int slot) =>
             SaveGameManager.Instance.SetActiveSlot(DelegateSupport.ConvertDelegate<Il2CppSystem.Action<SaveSlotInfoData>>(new Action<SaveSlotInfoData>(s => then())), slot);
 
+        internal const string HostingManager = "HawkNetworking.GameCoreNetworkManager";
+        internal static readonly bool HasSteamLobby = false;
+        internal static HawkPublicType? PublicTypeOf(HawkNetworkManager hn) => hn.publicType;
+
         /// <summary>Hooks Unity's log (where the console's replies and the game's own lines go).</summary>
         internal static void HookUnityLog(Action<string, string, LogType> line) =>
             Application.add_logMessageReceived(DelegateSupport.ConvertDelegate<Application.LogCallback>(line));

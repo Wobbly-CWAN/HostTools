@@ -36,6 +36,7 @@ namespace HostTools
             BanStore.Init();
 
             Cap.Init(this);
+            Privacy.Init(this);
             GuestJoins.Init(this);
             LobbyName.Init(this);
             Bans.Init(this);

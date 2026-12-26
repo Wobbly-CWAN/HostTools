@@ -1,6 +1,6 @@
 // HostToolsSelfTest: in-game self-test for Host Tools (cwan.hosttools), one PC, either exe or Game Pass. Never released.
 // It hosts a real online game from the toolkit's Custom Game window (its Host Tools section sets the cap and friends-only, Start,
-// then the game's own slot picker), forced friends-only (SetPublicType after too), and checks the host side: the Server window, the cap from the config, the live change,
+// then the game's own slot picker), friends-only from creation (LobbyGuard ends the run otherwise), and checks the host side: the Server window, the cap from the config, the live change,
 // close joins and its release after leaving, the ban store and the audit log, an announcement, the time and weather locks across a
 // forced SetMorning and weather roll, the Tab menu entry, and the console commands. Host Tools is driven as a user would: its
 // config, its console commands, its menu rows (KitProbe) and its public API; assertions read the game's own state.
@@ -74,7 +74,11 @@ namespace HostToolsSelfTest
             // Host online from the Custom Game window: its rows set the cap and friends-only (the game's default lobby is public).
             _opts = SaveGameManager.Instance.GetOptionsData();
             _wasFriendsOnly = _opts.bOnlyFriends;
-            _opts.bOnlyFriends = false;   // the window's checkbox turns it on
+            string guard = LobbyGuard.Arm();
+            Check("the lobby guard is on", guard == null, guard);
+            if (guard != null) { Finish(); yield break; }   // never host without it
+            StartCoroutine(WatchLobby());
+            _opts.bOnlyFriends = false;   // the window's checkbox turns it on, in the manager too
             int slot = SaveSlot.Value;
             Info($"hosting save slot {slot} online from the Custom Game window (cap {TestCap}, friends only); exe {(IsCrossplay ? "Crossplay" : "Steam")}");
             var started = new Outcome();
@@ -85,11 +89,9 @@ namespace HostToolsSelfTest
             Check("hosts online and the island loads", o.Ok && hn != null && hn.IsServer() && !hn.IsOffline(),
                 $"{o.Seconds:F0} s; manager {hn?.GetType().Name}; server {hn?.IsServer()}; offline {hn?.IsOffline()}");
             if (!o.Ok || hn == null || hn.IsOffline()) { Finish(); yield break; }
-            try { hn.SetPublicType(HawkPublicType.FriendsOnly); } catch (Exception e) { Info("SetPublicType failed: " + e.Message); }
             yield return Until(() => DocksLoaded, 30f);
             yield return Wait(8f);
             yield return SkipDialogs();
-            GuardStrangers(hn);
             Check("the session is a custom one (ModHostSetup.IsCustomSession) with the picked slot",
                 ModHostSetup.IsCustomSession && ModHostSetup.Current != null && ModHostSetup.Current.Slot == slot, $"current slot {ModHostSetup.Current?.Slot}");
             Check("the [Dev] switch is off: the window alone made it custom", !HostToolsSetting<bool>("Dev", "TreatEveryHostAsCustom"));
@@ -102,10 +104,10 @@ namespace HostToolsSelfTest
             yield return Guard("the Server window", WindowChecks());
             yield return Guard("announcement", AnnounceCheck());
             yield return Guard("time and weather locks", LockChecks());
-            GuardStrangers(hn);
             yield return Guard("leaving releases the joins hold", LeaveChecks(hn));
             yield return Guard("the plain Host button stays vanilla", VanillaChecks(slot));
 
+            Check("friends only from creation to the end, both games", LobbyGuard.Tripped == null && LobbyGuard.Hosted >= 2, $"{LobbyGuard.Tripped}; hosted {LobbyGuard.Hosted}");
             foreach (var l in Errors) Info("error during run: " + l);
             _done = true;
             Finish();
@@ -592,7 +594,9 @@ namespace HostToolsSelfTest
             KitProbe.Press(null, "Friends only");
             yield return Frames(3);
             Check("the Friends only checkbox sets the game's own option", _opts.bOnlyFriends);
-            if (!_opts.bOnlyFriends) yield break;   // never host a public test lobby
+            var type = Edition.PublicTypeOf(HawkNetworkManager.DefaultInstance);
+            Check("and the network manager's, before hosting", type == HawkPublicType.FriendsOnly, $"{type}");
+            if (!_opts.bOnlyFriends || type != HawkPublicType.FriendsOnly) yield break;   // never host a public test lobby
             yield return Shot("custom-game-window");
             Check("custom: no custom session before Start", !ModHostSetup.IsCustomSession);
 
@@ -770,6 +774,8 @@ namespace HostToolsSelfTest
         {
             Set("Dev", "TreatEveryHostAsCustom", false);
             Set("World", "LockTime", true);   // a lock left on must not act in a vanilla game either
+            _opts.bOnlyFriends = true;   // the game's own menu sets both too
+            HawkNetworkManager.DefaultInstance.SetPublicType(HawkPublicType.FriendsOnly);
             Info("hosting again with the custom-game flag off");
             try { Edition.SetActiveSlot(() => UnitySingleton<GameInstance>.Instance.Play(true, LoadScene.WobblyIsland, WobblyNetworkFilter.Game), slot); }
             catch (Exception e) { Check("hosting a vanilla game starts", false, e.ToString()); yield break; }
@@ -778,8 +784,6 @@ namespace HostToolsSelfTest
             var hn = HawkNetworkManager.DefaultInstance;
             Check("hosts a vanilla game online", o.Ok && hn != null && hn.IsServer() && !hn.IsOffline(), $"{o.Seconds:F0} s");
             if (!o.Ok || hn == null || hn.IsOffline()) yield break;
-            try { hn.SetPublicType(HawkPublicType.FriendsOnly); } catch (Exception e) { Info("SetPublicType failed: " + e.Message); }
-            GuardStrangers(hn);
             yield return Wait(5f);
             Check("vanilla: the cap is the game's 4", hn.GetMaxPlayerCount() == 4, $"{hn.GetMaxPlayerCount()}");
             Check("the plain Host keeps the game's split-screen number", hn.GetServerInformation().maxPlayers == hn.GetMaxPlayerCount(),
@@ -807,6 +811,7 @@ namespace HostToolsSelfTest
         {
             if (msg == null || _done) return;
             lock (Console) Console.Add(msg);
+            LobbyGuard.OnLog(msg);
             if (msg.Contains("EOSSessionManager") || msg.Contains("SteamP2P")) NetLog.Add($"[{type}] {msg}");
             if ((type == LogType.Error || type == LogType.Exception) && Errors.Count < 40) Errors.Add($"[{type}] {msg}");
         }
@@ -818,12 +823,22 @@ namespace HostToolsSelfTest
             catch (Exception e) { L.LogError("[selftest] command '" + line + "' threw " + e); }
         }
 
-        private static void GuardStrangers(HawkNetworkManager hn)
+        /// <summary>Ends the session and the run as soon as the guard trips.</summary>
+        private IEnumerator WatchLobby()
         {
-            foreach (var c in Edition.Seq(hn.GetPlayers()).Where(c => c != null && !c.Me).ToList())
+            while (!_done)
             {
-                Info($"unexpected remote connection '{c.Name}': kicking");
-                try { WobblyNetworkManager.Instance.KickPlayer(c); } catch (Exception e) { Info("kick failed: " + e.Message); }
+                try { LobbyGuard.Poll(WobblyNetworkManager.InstanceExists ? HawkNetworkManager.DefaultInstance : null); }
+                catch (Exception e) { LobbyGuard.Trip("the watch failed: " + e.GetBaseException().Message); }
+                if (LobbyGuard.Tripped != null)
+                {
+                    try { WobblyNetworkManager.Instance?.Disconnect(); } catch (Exception e) { Info("disconnect failed: " + e.Message); }
+                    Check("the lobby was never public", false, LobbyGuard.Tripped);
+                    _done = true;
+                    Finish();
+                    yield break;
+                }
+                yield return null;
             }
         }
 

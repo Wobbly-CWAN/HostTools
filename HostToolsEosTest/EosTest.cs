@@ -285,6 +285,7 @@ namespace HostToolsEosTest
             Check("crossplay is on in the game's options (bUseCrossPlay)", _opts.bUseCrossPlay);
             _opts.bOnlyFriends = true;
             _optsChanged = true;
+            HawkNetworkManager.DefaultInstance.SetPublicType(HawkPublicType.FriendsOnly);   // the session is created from the manager's value
             int slot = SaveSlot.Value;
             Info($"hosting save slot {slot} online, friends-only, as a custom game");
             try { SaveGameManager.Instance.SetActiveSlot(s => UnitySingleton<GameInstance>.Instance.Play(true, LoadScene.WobblyIsland, WobblyNetworkFilter.Game), slot); }

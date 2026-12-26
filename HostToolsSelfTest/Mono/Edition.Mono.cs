@@ -15,6 +15,11 @@ namespace HostToolsSelfTest
     {
         internal static void SetActiveSlot(Action then, int slot) => SaveGameManager.Instance.SetActiveSlot(s => then(), slot);
 
+        internal const string HostingManager = "SteamP2PNetworkManager";   // both exes: the Crossplay exe's derives from EOSNetworkManager
+        internal const bool HasSteamLobby = true;
+        internal static HawkPublicType? PublicTypeOf(HawkNetworkManager hn) =>
+            AccessTools.Field(typeof(HawkNetworkManager), "publicType")?.GetValue(hn) is HawkPublicType t ? t : (HawkPublicType?)null;
+
         /// <summary>Hooks Unity's log (where the console's replies and the game's own lines go).</summary>
         internal static void HookUnityLog(Action<string, string, LogType> line) => Application.logMessageReceived += (msg, trace, type) => line(msg, trace, type);
 
