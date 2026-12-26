@@ -53,6 +53,7 @@ namespace HostTools
             Policy.Init(this);
             CommandAudit.Init();
             Moderation.Init();
+            Session.Init();
             Session.Started += OnSessionStarted;
             Session.Ended += OnSessionEnded;
             L.LogInfo($"Host Tools {MyPluginInfo.PLUGIN_VERSION} ready. Rules apply in games started from Custom Game only"

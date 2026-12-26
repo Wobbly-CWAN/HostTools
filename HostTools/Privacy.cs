@@ -63,6 +63,7 @@ namespace HostTools
         // Again right before the lobby or session is made: the slot picker ran since BeforeHost. Also for [Dev] TreatEveryHostAsCustom.
         private static void HostServerPrefix()
         {
+            ModSafe.Run(HostToolsPlugin.Instance, "ending the last session", Session.EndStale);   // any host, the game's own button too
             if (!CustomSession.HostingAsCustom) return;
             string problem = Sync();
             if (problem != null) HostToolsPlugin.L.LogError("Friends only isn't set before hosting: " + problem);

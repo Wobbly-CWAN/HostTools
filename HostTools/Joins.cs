@@ -71,8 +71,9 @@ namespace HostTools
             _held = false;
             var hn = Session.Manager;
             if (hn == null) return;
-            if (!hn.IsOffline()) { GameAccess.SetJoinable(hn, Handle, true); return; }
-            // SetJoinable does nothing offline; take the handle out directly and reopen if it was the last one.
+            if (Session.IsOnlineHost) { GameAccess.SetJoinable(hn, Handle, true); return; }
+            // SetJoinable does nothing offline, and once disconnected it could update an Epic session that's being deleted: take
+            // the handle out directly and reopen if it was the last one.
             GameAccess.RemoveJoinHandle(hn, Handle);
         }
 

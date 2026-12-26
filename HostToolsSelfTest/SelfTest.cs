@@ -621,15 +621,27 @@ namespace HostToolsSelfTest
             started.Ok = true;
         }
 
+        /// <summary>
+        /// The Tab menu's Server page, opened as a player can: IsOpen is true from the first frame, but the entries only show when
+        /// the 0.2 s open animation ends, and that puts the menu on its root page. An entry opened before then is lost.
+        /// </summary>
+        private IEnumerator OpenServerPage(ModPlayer p)
+        {
+            ModMenu.Open(p);
+            var o = new Outcome();
+            yield return Until(() => ModMenu.IsOpen(p) && KitProbe.Labels(p).Contains("Server"), 8f, o);
+            yield return Frames(2);
+            bool opened = KitProbe.OpenEntry(p, "Server");
+            yield return Frames(3);
+            Check("the Tab menu shows its entries, and Server opens its page", o.Ok && opened && Rows(p).Contains("Close joins"),
+                $"entries after {o.Seconds:F2} s, opened {opened}, title '{KitProbe.Title(p)}', rows {string.Join(", ", Rows(p))}");
+        }
+
         private IEnumerator WindowChecks()
         {
             var p = Net.LocalPlayers.FirstOrDefault();
             if (p == null) { Check("a local player", false); yield break; }
-            ModMenu.Open(p);
-            yield return WaitFor(() => ModMenu.IsOpen(p), 8f);
-            yield return Frames(3);
-            KitProbe.OpenEntry(p, "Server");
-            yield return Frames(3);
+            yield return OpenServerPage(p);
             Check("the Server page's button opens the Server window", KitProbe.Press(p, "Open the Server window"));
             yield return WaitFor(() => KitProbe.Window(p) != null, 5f);
             yield return Frames(3);
@@ -747,10 +759,7 @@ namespace HostToolsSelfTest
         private IEnumerator LeaveChecks(HawkNetworkManager hn)
         {
             var p = Net.LocalPlayers.FirstOrDefault();
-            ModMenu.Open(p);
-            yield return WaitFor(() => ModMenu.IsOpen(p), 8f);
-            KitProbe.OpenEntry(p, "Server");
-            yield return Frames(3);
+            yield return OpenServerPage(p);
             KitProbe.Move(p, "Close joins", 1);
             yield return Wait(1.5f);
             ModMenu.Close(p);
@@ -758,10 +767,15 @@ namespace HostToolsSelfTest
             Info("leaving to the main menu");
             try { WobblyNetworkManager.Instance?.Disconnect(); UnitySingleton<GameInstance>.Instance.Load(LoadScene.MainMenu); }
             catch (Exception e) { Info("leave failed: " + e.Message); }
+            float real = Time.realtimeSinceStartup, game = Time.unscaledTime;
+            yield return Frames(3);
+            Check("the joins hold goes with the connection, not seconds later", !Edition.HoldsJoinLock(hn),
+                $"our hold {Edition.HoldsJoinLock(hn)} after 3 frames, {Time.realtimeSinceStartup - real:F2} s");
             var o = new Outcome();
             yield return Until(() => OnMainMenu, 120f, o);
             Check("back on the main menu", o.Ok, $"{o.Seconds:F0} s");
-            yield return Wait(5f);   // the session ends 3 s after the host left it
+            yield return Wait(5f);
+            Info($"since leaving: {Time.realtimeSinceStartup - real:F2} s real, {Time.unscaledTime - game:F2} s game (unscaled)");
             var mgr = HawkNetworkManager.DefaultInstance;
             Check("Host Tools' joins hold is gone after leaving", !Edition.HoldsJoinLock(mgr), $"our hold {Edition.HoldsJoinLock(mgr)}");
             Check("so the next lobby won't start closed", Joinable(mgr), $"bJoinable {Joinable(mgr)}");

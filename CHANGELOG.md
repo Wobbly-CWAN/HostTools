@@ -11,6 +11,7 @@ Needs ModdingToolkit 0.6.0. Game 1.2: the Steam exe, the Crossplay exe and PC Ga
 - `Api.Ban`, `Unban` and `IsBanned` by ID check the ID's shape.
 - The travel rule and the phone box run on the toolkit's RPC rules.
 - Friends only holds from the moment the lobby is made; before, it could be listed as public briefly.
+- Closing joins no longer carries over to the next lobby when you host again right after leaving.
 
 ## 0.1.0 (2026-12-24)
 
