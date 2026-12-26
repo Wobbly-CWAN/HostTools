@@ -954,7 +954,7 @@ namespace HostToolsNetTest
             float sent = -1f, kickAt = -1f, goneAt = -1f, kickGame = 0f, goneGame = 0f;
             var call = new StepCall
             {
-                Arg = msg, Timeout = 480f, ClientLimit = 450f,
+                Arg = msg, Timeout = 660f, ClientLimit = 630f,
                 WhileWaiting = () =>
                 {
                     if (sent < 0f) sent = Now;
@@ -1099,12 +1099,18 @@ namespace HostToolsNetTest
             if (pid.Platform != want || (NetOverEos && !SameKey(pid.Key, _clientKey))) { Check($"the client's first player has its {want} ID", false, Lines(rows)); yield break; }
             string plat = pid.Platform.ToString(), id = pid.Id;
             _clientKey = pid.Key;
+            if (NetOverEos)   // the ID read a ban check needs, from the connection itself
+            {
+                var remote = RemotePlayer;
+                Check("host: TryPlatformIdOf reads the client's Epic ID from its connection",
+                    remote != null && Net.TryPlatformIdOf(KitProbe.ConnectionOf(remote), out var cid) && cid.Platform == ModPlatform.Epic && cid.Known);
+            }
             const string reason = "nettest ban reason", msg = "Host Tools test: you are banned for a moment";
             int ev = _events.Count, from = Console.Count;
             var s = new BanRun { Mark = DateTime.UtcNow.AddSeconds(-1) };
             var call = new StepCall
             {
-                Arg = msg, Timeout = 720f, ClientLimit = 690f,
+                Arg = msg, Timeout = 960f, ClientLimit = 930f,
                 WhileWaiting = () =>
                 {
                     if (s.Sent < 0f) s.Sent = Now;
@@ -1479,8 +1485,9 @@ namespace HostToolsNetTest
             if (!OnMainMenu) { Info("client: still in the host's world, so no rejoin"); yield break; }
             yield return Wait(3f);
             HideGenericPrompt();
-            yield return Until(SaveListKnown, 60f);
-            JoinHost();
+            var r = new Outcome();
+            yield return JoinHostAgain(r);
+            Check("client: the join starts again", r.Ok, r.Detail ?? "");
             var o = new Outcome();
             yield return Until(InWorld, 300f, o);
             Check("client: joins again after the kick (a kick isn't a ban)", o.Ok, $"{o.Seconds:F0} s");
@@ -1502,11 +1509,12 @@ namespace HostToolsNetTest
                 yield return Wait(i == 1 ? 3f : 20f);   // the host unbans once it has seen a refusal
                 HideGenericPrompt();
                 yield return Frames(3);
-                yield return Until(SaveListKnown, 60f);
                 bool cleared = !KickedShowing();
-                float ja = Now;
                 Info($"client: join try {i}{(cleared ? "" : " (an old 'kicked' screen is still up)")}");
-                JoinHost();
+                var r = new Outcome();
+                yield return JoinHostAgain(r);
+                Check("client: the join starts again", r.Ok, r.Detail ?? "");
+                float ja = Now;   // after the call: its EOS search isn't part of the wait for the refusal
                 var o = new Outcome();
                 yield return Until(() => InWorld() || cleared && Now - ja > 1f && KickedShowing(), cleared ? 120f : 60f, o);
                 if (InWorld()) { inWorld = true; break; }
@@ -1529,27 +1537,6 @@ namespace HostToolsNetTest
         {
             var pc = LocalPc(0);
             return IslandLoaded && pc && pc.GetPlayerCharacter() && Net.IsOnlineClient;
-        }
-
-        private static bool SaveListKnown() => SaveGameManager.Instance != null && SaveGameManager.Instance.GetSaveInfoData() != null;
-
-        private void JoinHost()
-        {
-            if (NetOverEos)
-            {
-                string code = (EosInviteCode ?? NetInviteCode.Value).Trim().ToUpperInvariant();
-                Edition.SetActiveSlot(() => Edition.JoinByCode(code), SaveSlot.Value);
-                return;
-            }
-            string ip = NetHostIp.Value;
-            int port = NetPort.Value;
-            Edition.SetActiveSlot(() =>
-            {
-                var wnm = WobblyNetworkManager.Instance;
-                wnm.SetIpAddress(ip);
-                wnm.SetPort((ushort)port);
-                wnm.JoinServer();
-            }, SaveSlot.Value);
         }
 
         /// <summary>After a join inside a step: settle, and wait until the host's toolkit knows this PC again, so the answer reaches it.</summary>
