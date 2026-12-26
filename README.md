@@ -13,7 +13,7 @@ Everything here applies only in a **custom game**: an online game started from t
 On the main menu, open **World** and press **Custom Game** (next to Host). Host Tools' section has:
 - **Max players:** 2 to 16, split-screen players included. Players without mods can join.
 - **Lobby name:** the name in the game's server browser (empty: your name, as the game does).
-- **Friends only:** the game's own option.
+- **Friends only:** the game's own option. On Crossplay and PC Game Pass, Friends only hides the lobby from the server list. Someone who has the invite code can still join.
 
 Players without mods can join, but some mods need everyone: walls past 2000 m need every player to have Playable Area Expansion (one player without it sets the edge back to 2000 m for all).
 
@@ -98,6 +98,10 @@ A Game Pass host uses the `HostTools-IL2CPP` zip from the releases page, with Be
 | The host's own split-screen guests | Not possible: Game Pass needs an Xbox user per player |
 
 The weather lock on Game Pass can't stop a weather change as it happens. It puts the locked weather back afterwards, so other weather can show for up to about half a second.
+
+## Known problems
+
+The game can crash if the host loses its connection to Epic while hosting online (Crossplay and PC Game Pass). It's a bug in the game and happens without mods too. Changing the join setting, player limit or lobby name while the connection is down makes it more likely.
 
 ## For other mods
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (2026-12-25)
+## 0.2.0 (2026-12-27)
 
 Needs ModdingToolkit 0.6.0. Game 1.2: the Steam exe, the Crossplay exe and PC Game Pass.
 - PC Game Pass build (`HostTools-IL2CPP` zip), so a Game Pass player can host. Each PC is listed with its Epic ID. The README has what works there.
@@ -12,6 +12,10 @@ Needs ModdingToolkit 0.6.0. Game 1.2: the Steam exe, the Crossplay exe and PC Ga
 - The travel rule and the phone box run on the toolkit's RPC rules.
 - Friends only holds from the moment the lobby is made; before, it could be listed as public briefly.
 - Closing joins no longer carries over to the next lobby when you host again right after leaving.
+
+Known problems:
+- The game can crash if the host loses its connection to Epic while hosting online (Crossplay and PC Game Pass). It's a bug in the game and happens without mods too. Changing the join setting, player limit or lobby name while the connection is down makes it more likely.
+- On Crossplay and PC Game Pass, Friends only hides the lobby from the server list. Someone who has the invite code can still join.
 
 ## 0.1.0 (2026-12-24)
 
