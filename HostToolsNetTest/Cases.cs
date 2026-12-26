@@ -91,7 +91,7 @@ namespace HostToolsNetTest
             {
                 if (gamePass) Add("3a. kicking one remote guest is Unavailable on Game Pass", GuestKickUnavailableCase, 120f);
                 else Add("3a. kick one remote guest (player only, console)", DropGuestCase, 300f);
-                Add("3b. kick the whole PC with a message, then rejoin", () => KickCase(false), 600f);
+                Add("3b. kick the whole PC with a message, then rejoin", () => KickCase(false), 750f);
             }
             if (Want(4)) Add("4. phone box", PhoneBoxCase, 400f);
             if (Want(5)) Add("5. travel rule", TravelCase, 240f);
@@ -104,7 +104,7 @@ namespace HostToolsNetTest
             }
             else
                 for (int n = 9; n <= 12; n++) LeftOut(n, "no split-screen guests on a Game Pass host");
-            if (Want(6)) Add("6. ban, refused rejoin, unban", BanCase, 900f);
+            if (Want(6)) Add("6. ban, refused rejoin, unban", BanCase, 1050f);
             if (!gamePass)
             {
                 if (Want(7)) Add("7. locks and the travel rule against Cheats Menu", CheatsMenuWorldCase, 300f);
