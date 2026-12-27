@@ -93,6 +93,7 @@ namespace HostToolsNetTest
         {
             Edition.HookUnityLog(OnLog);
             StartCoroutine(WatchBanners());
+            StartCoroutine(WatchFrames());
             var mod = PluginInstance(ModGuid) as BaseUnityPlugin;
             bool here = mod != null;
             if (!IsNetHost)
@@ -222,6 +223,29 @@ namespace HostToolsNetTest
 
         private static string ExceptionsSince(int count) => string.Join(" | ", ExceptionTextsSince(count));
 
+        /// <summary>
+        /// Notes every 10 s under 20 fps in the log. There the game's clocks run slower than the wall clock (a frame counts for at most
+        /// 0.05 s), so animations, prompts and the toolkit's 4 s before a kick all take longer.
+        /// </summary>
+        private static IEnumerator WatchFrames()
+        {
+            while (true)
+            {
+                float real = Now, game = GameNow, scaled = Time.time, last = real, worst = 0f;
+                int frames = 0;
+                while (Now - real < 10f)
+                {
+                    yield return null;
+                    frames++;
+                    worst = Mathf.Max(worst, Now - last);
+                    last = Now;
+                }
+                float took = Now - real;
+                if (frames < took * 20f)
+                    Info($"slow: {frames / took:F1} fps over {took:F0} s, worst frame {worst * 1000f:F0} ms; clocks: unscaledTime {GameNow - game:F1} s, time {Time.time - scaled:F1} s");
+            }
+        }
+
         private static IEnumerator WatchBanners()
         {
             string last = null;
@@ -320,6 +344,11 @@ namespace HostToolsNetTest
         private static string Cut(string s, int n) => s == null ? "" : s.Length <= n ? s.Replace('\n', '|') : s.Substring(0, n).Replace('\n', '|') + "...";
 
         private static float Now => Time.realtimeSinceStartup;
+
+        /// <summary>The clock the toolkit counts a leaving player's 4 s with.</summary>
+        private static float GameNow => Time.unscaledTime;
+
+        private static string Took(float real, float game) => $"{real:F1} s ({game:F1} s on the game's clock)";
 
         private static ModPlayer HostPlayer => Net.LocalPlayers.OrderBy(p => p.LocalIndex).FirstOrDefault();
     }

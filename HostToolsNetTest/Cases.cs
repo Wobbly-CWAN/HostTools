@@ -152,20 +152,43 @@ namespace HostToolsNetTest
 
         private static void Observe(string what) => Info("OBSERVATION " + what);
 
+        /// <summary>
+        /// The Tab menu's Server page. IsOpen is true from the first frame, but the end of the 0.2 s open animation puts the menu on
+        /// its root page, and that runs on game time (at most 0.05 s a frame): wait for the root's entries, not for seconds.
+        /// </summary>
+        private static IEnumerator OpenServerPage(ModPlayer me)
+        {
+            ModMenu.Open(me);
+            var o = new Outcome();
+            yield return Until(() => ModMenu.IsOpen(me) && KitProbe.Labels(me).Contains("Server"), 20f, o);
+            yield return Frames(2);
+            bool opened = KitProbe.OpenEntry(me, "Server");
+            yield return Frames(3);
+            Check("the Tab menu's Server entry opens", o.Ok && opened && KitProbe.Labels(me).Contains("Close joins"),
+                $"entries after {o.Seconds:F2} s, opened {opened}; {MenuState(me)}");
+        }
+
+        private static string MenuState(ModPlayer me) =>
+            $"menu open {ModMenu.IsOpen(me)}, on top {KitProbe.OnTop(me)}, window {KitProbe.Window(me) != null}, page '{KitProbe.Page(me)}', rows {string.Join(", ", KitProbe.Labels(me))}";
+
+        /// <summary>Close joins on (1) or off (-1) on the open Server page.</summary>
+        private static IEnumerator MoveCloseJoins(ModPlayer me, int dir)
+        {
+            string before = MenuState(me);
+            Check($"the Close joins row takes a move ({(dir > 0 ? "close" : "open")})", KitProbe.Move(me, "Close joins", dir), before);
+            yield return Wait(1.5f);
+        }
+
         private IEnumerator OpenServerWindowPlayers(ModPlayer me, Outcome result)
         {
             result.Ok = false;
-            ModMenu.Open(me);
-            yield return WaitFor(() => ModMenu.IsOpen(me), 8f);
-            yield return Wait(1f);
-            bool entry = KitProbe.OpenEntry(me, "Server");
-            yield return Frames(3);
+            yield return OpenServerPage(me);
             bool press = KitProbe.Press(me, "Open the Server window");
             yield return WaitFor(() => KitProbe.Window(me) != null, 5f);
             bool tab = KitProbe.Window(me) != null && KitProbe.ClickTab(me, 1);
             yield return Frames(3);
             result.Ok = tab;
-            if (!tab) Check("the Server window opens on its Players tab", false, $"entry {entry}, button {press}; {string.Join(" | ", KitProbe.Rows(me))}");
+            if (!tab) Check("the Server window opens on its Players tab", false, $"button {press}; {MenuState(me)}");
         }
 
         private IEnumerator CloseServerWindow(ModPlayer me)
@@ -383,7 +406,7 @@ namespace HostToolsNetTest
                 foreach (var lp in Net.LocalPlayers.ToList())
                 {
                     var pc = Pc(lp);
-                    if (BasicPrompt(pc) && BasicPrompt(pc).IsShowing()) yield return ClickPrompt(pc, 0);
+                    if (BasicPrompt(pc) && BasicPrompt(pc).IsShowing()) { yield return PromptReady(pc); yield return ClickPrompt(pc, 0); }
                 }
                 yield return Step("dismiss", new StepCall { Timeout = 60f, ClientLimit = 50f });
             }
@@ -546,7 +569,7 @@ namespace HostToolsNetTest
             yield return Frames(3);
 
             int ev = _events.Count, from = -1, phase = 0, countAtGone = -1;
-            float sent = -1f, pressedAt = -1f, askedAt = -1f, kickAt = -1f, goneAt = -1f;
+            float sent = -1f, pressedAt = -1f, askedAt = -1f, kickAt = -1f, goneAt = -1f, kickGame = 0f, goneGame = 0f;
             bool pressed = false;
             string rowsAtPress = null;
             var call = new StepCall
@@ -565,32 +588,32 @@ namespace HostToolsNetTest
                     else if (phase == 1)
                     {
                         // In a player's window the Confirm is the game's own prompt in that player's view (ModNotify.Prompt), not the
-                        // window's Yes / Cancel; its buttons ignore clicks for 0.3 s.
+                        // window's Yes / Cancel; its buttons are off for 0.3 s of game time, and a click before that closes it unanswered.
                         var p = BasicPrompt(Pc(me));
                         if (p && p.IsShowing())
                         {
                             if (askedAt < 0f) askedAt = Now;
-                            else if (Now - askedAt >= 0.4f)
+                            else
                             {
                                 var buttons = p.GetComponentsInChildren<Button>(false);
-                                if (buttons.Length > 0) { buttons[0].onClick.Invoke(); kickAt = Now; }
-                                phase = 2;
+                                if (buttons.Length > 0 && buttons[0].interactable && Now - askedAt >= 0.4f) { buttons[0].onClick.Invoke(); kickAt = Now; kickGame = GameNow; phase = 2; }
+                                else if (Now - askedAt > 20f) phase = 4;   // never became pressable
                             }
                         }
                         else if (Now - pressedAt > 10f) phase = 4;   // no question came up
                     }
                     else if (phase == 2) { phase = 3; from = Console.Count; Cmd("players"); }
                     else if (phase == 3) { phase = 4; if (kickAt >= 0f) Cmd($"kick {row.Number} \"duplicate\""); }
-                    if (kickAt >= 0f && goneAt < 0f && Net.PlayerById(tId) == null) { goneAt = Now; countAtGone = Net.Players.Count; }
+                    if (kickAt >= 0f && goneAt < 0f && Net.PlayerById(tId) == null) { goneAt = Now; goneGame = GameNow; countAtGone = Net.Players.Count; }
                 },
             };
             yield return Step("guest-kicked", call);
             yield return CloseServerWindow(me);
-            float took = goneAt >= 0f ? goneAt - kickAt : -1f;
-            Check("the window's Kick (only X) works", pressed && kickAt > 0f && goneAt > 0f && took <= 15f,
+            float took = goneAt >= 0f ? goneAt - kickAt : -1f, tookGame = goneGame - kickGame;
+            Check("the window's Kick (only X) works", pressed && kickAt > 0f && goneAt > 0f && tookGame <= 15f,
                 $"pressed {pressed}, asked {askedAt >= 0f}, answered {kickAt >= 0f}, gone after {took:F1} s; rows {Cut(rowsAtPress, 500)}");
-            Check("only the guest leaves, 3.5-8 s after the kick; the other 6 stay", took >= 3.5f && took <= 8f && countAtGone == 6,
-                $"{took:F1} s, {countAtGone} players when it left");
+            Check("only the guest leaves, 3.5-8 s after the kick; the other 6 stay", took >= 3.5f && tookGame <= 8f && countAtGone == 6,
+                $"{Took(took, tookGame)}, {countAtGone} players when it left");
             string said = from >= 0 ? Said(from) : "";
             Check("console 'players' marks the guest [being kicked] during the wait", said.Contains($"{name}  [guest {guestNo}]  [being kicked]"), Cut(said, 500));
             var audit = HostSide.AuditSince(mark12);
@@ -642,13 +665,8 @@ namespace HostToolsNetTest
             {
                 yield return Step("drop-one", new StepCall { Timeout = 90f, ClientLimit = 80f });
                 yield return Wait(3f);
-                ModMenu.Open(me);
-                yield return WaitFor(() => ModMenu.IsOpen(me), 8f);
-                yield return Wait(1f);
-                Check("the Tab menu's Server entry opens", KitProbe.OpenEntry(me, "Server"));
-                yield return Frames(3);
-                KitProbe.Move(me, "Close joins", 1);
-                yield return Wait(1.5f);
+                yield return OpenServerPage(me);
+                yield return MoveCloseJoins(me, 1);
                 Check("closed: not joinable", !hn.IsJoinable(), $"joinable {hn.IsJoinable()}");
                 Check("closed: the game's split-screen number is the player count on the host", ServerNumber(hn) == 6, $"{ServerNumber(hn)}");
                 yield return ClientNumber("closed: and on the client", 6);
@@ -665,10 +683,10 @@ namespace HostToolsNetTest
                 Check("the refusal is audited once", refusedA.Count == 1 && refusedA[0].Reason == "joins closed", string.Join(" | ", refusedA));
                 if (da.StartsWith("joined")) yield return Step("drop-one", new StepCall { Timeout = 90f, ClientLimit = 80f });
 
-                KitProbe.Move(me, "Close joins", -1);
-                yield return Wait(1.5f);
+                yield return MoveCloseJoins(me, -1);
                 Check("open: the number is back to the cap", ServerNumber(hn) == Cap, $"{ServerNumber(hn)}");
                 yield return ClientNumber("open: and on the client", Cap);
+                if (Edition.HoldsJoinLock(hn)) { Info("12.3: joins are still closed; opening them directly so the next checks stand on their own"); HostSide.OpenJoins(); }
                 ModMenu.Close(me);
                 yield return WaitFor(() => !ModMenu.IsOpen(me), 4f);
 
@@ -745,19 +763,13 @@ namespace HostToolsNetTest
 
             // Close joins is the Server menu's row: the console has no command for it.
             var me = HostPlayer;
-            ModMenu.Open(me);
-            yield return WaitFor(() => ModMenu.IsOpen(me), 8f);
-            yield return Wait(1f);
-            Check("the Tab menu's Server entry opens", KitProbe.OpenEntry(me, "Server"));
-            yield return Frames(3);
+            yield return OpenServerPage(me);
             var mark = DateTime.UtcNow.AddSeconds(-1);
-            Check("the Close joins row takes a move", KitProbe.Move(me, "Close joins", 1));
-            yield return Wait(1.5f);
+            yield return MoveCloseJoins(me, 1);
             Check("Close joins: the host isn't joinable, Host Tools' hold is in", !hn.IsJoinable() && Edition.HoldsJoinLock(hn),
                 $"joinable {hn.IsJoinable()}, our hold {Edition.HoldsJoinLock(hn)}");
             yield return Answers("players", "joins closed");
-            KitProbe.Move(me, "Close joins", -1);
-            yield return Wait(1.5f);
+            yield return MoveCloseJoins(me, -1);
             Check("open again: joinable, the hold is out", hn.IsJoinable() && !Edition.HoldsJoinLock(hn), $"joinable {hn.IsJoinable()}, our hold {Edition.HoldsJoinLock(hn)}");
             var audit = HostSide.AuditSince(mark);
             Check("closing and opening are in the audit log", audit.Any(a => a.Action == "close joins") && audit.Any(a => a.Action == "open joins"),
@@ -939,15 +951,15 @@ namespace HostToolsNetTest
             const string reason = "nettest kick reason", msg = "Host Tools test: please step out for a moment";
             int ev = _events.Count, from = Console.Count;
             var mark = DateTime.UtcNow.AddSeconds(-1);
-            float sent = -1f, kickAt = -1f, goneAt = -1f;
+            float sent = -1f, kickAt = -1f, goneAt = -1f, kickGame = 0f, goneGame = 0f;
             var call = new StepCall
             {
                 Arg = msg, Timeout = 480f, ClientLimit = 450f,
                 WhileWaiting = () =>
                 {
                     if (sent < 0f) sent = Now;
-                    if (kickAt < 0f && Now - sent >= 2f) { kickAt = Now; Cmd($"{(viaKick ? "kick" : "kickpc")} {first.Number} \"{reason}\" --say \"{msg}\""); }
-                    if (kickAt >= 0f && goneAt < 0f && RemotePlayer == null) goneAt = Now;
+                    if (kickAt < 0f && Now - sent >= 2f) { kickAt = Now; kickGame = GameNow; Cmd($"{(viaKick ? "kick" : "kickpc")} {first.Number} \"{reason}\" --say \"{msg}\""); }
+                    if (kickAt >= 0f && goneAt < 0f && RemotePlayer == null) { goneAt = Now; goneGame = GameNow; }
                 },
             };
             yield return Step("kicked", call);
@@ -958,7 +970,7 @@ namespace HostToolsNetTest
                     && clientNames.Count == 4 && clientNames.All(said.Contains), $"{string.Join(", ", clientNames)}; {Cut(said, 400)}");
             else Check("console 'kickpc <client's player 1> reason --say message' names the whole PC and who leaves", said.Contains("whole PC") && said.Contains("after the message"), Cut(said, 300));
             Check("the client's PC leaves about 4 s after the kick, not at once (the message goes first)",
-                kickAt > 0f && goneAt > 0f && goneAt - kickAt >= 3.5f && goneAt - kickAt <= 12f, goneAt > 0f ? $"{goneAt - kickAt:F1} s" : "never left");
+                kickAt > 0f && goneAt > 0f && goneAt - kickAt >= 3.5f && goneGame - kickGame <= 12f, goneAt > 0f ? Took(goneAt - kickAt, goneGame - kickGame) : "never left");
             Check("the host doesn't show the message: it goes to that PC only", BannerAt(msg, 0f) < 0f, BannersSince(kickAt > 0f ? kickAt - 1f : 0f));
             var audit = HostSide.AuditSince(mark);
             var k = audit.FirstOrDefault(a => a.Action == "kick pc");
@@ -1068,7 +1080,7 @@ namespace HostToolsNetTest
 
         private sealed class BanRun
         {
-            public float Sent = -1f, BanAt = -1f, GoneAt = -1f, RefusedAt = -1f, UnbanAt = -1f, NextPoll;
+            public float Sent = -1f, BanAt = -1f, GoneAt = -1f, RefusedAt = -1f, UnbanAt = -1f, NextPoll, BanGame, GoneGame;
             public DateTime Mark;
             public bool InWhileBanned, BannedAfterBan, BannedAfterUnban;
             public string JsonAfterBan = "", JsonAtRefusal = "", JsonAfterUnban = "";
@@ -1099,11 +1111,12 @@ namespace HostToolsNetTest
                     if (s.BanAt < 0f && Now - s.Sent >= 2f)
                     {
                         s.BanAt = Now;
+                        s.BanGame = GameNow;
                         Cmd($"ban {first.Number} \"{reason}\" --say \"{msg}\"");
                         s.JsonAfterBan = ReadBans();
                         s.BannedAfterBan = HostSide.IsBanned(plat, id);
                     }
-                    if (s.BanAt >= 0f && s.GoneAt < 0f && RemotePlayer == null) s.GoneAt = Now;
+                    if (s.BanAt >= 0f && s.GoneAt < 0f && RemotePlayer == null) { s.GoneAt = Now; s.GoneGame = GameNow; }
                     if (s.GoneAt >= 0f && s.UnbanAt < 0f && RemotePlayer != null) s.InWhileBanned = true;
                     // Unban once Host Tools has refused a join at authentication (its own audit line for that).
                     if (s.GoneAt >= 0f && s.RefusedAt < 0f && Now >= s.NextPoll)
@@ -1128,7 +1141,7 @@ namespace HostToolsNetTest
             Check("bans.json holds the ban (the client's ID and the reason)", s.BannedAfterBan && HasJsonId(s.JsonAfterBan, id) && s.JsonAfterBan.Contains(reason),
                 $"IsBanned {s.BannedAfterBan}; {Cut(s.JsonAfterBan, 300)}");
             Check("the client's PC leaves about 4 s after the ban, not at once (the message goes first)",
-                s.BanAt > 0f && s.GoneAt > 0f && s.GoneAt - s.BanAt >= 3.5f && s.GoneAt - s.BanAt <= 12f, s.GoneAt > 0f ? $"{s.GoneAt - s.BanAt:F1} s" : "never left");
+                s.BanAt > 0f && s.GoneAt > 0f && s.GoneAt - s.BanAt >= 3.5f && s.GoneGame - s.BanGame <= 12f, s.GoneAt > 0f ? Took(s.GoneAt - s.BanAt, s.GoneGame - s.BanGame) : "never left");
             Check("the host doesn't show the ban message", BannerAt(msg, 0f) < 0f, BannersSince(s.BanAt > 0f ? s.BanAt - 1f : 0f));
             Check("its rejoin is refused at authentication (Host Tools' 'refused banned')", s.RefusedAt > 0f, s.RefusedAt > 0f ? $"{s.RefusedAt - s.GoneAt:F0} s after it left" : "no refusal seen");
             Check("no player of theirs got in while banned", !s.InWhileBanned);
@@ -1284,16 +1297,10 @@ namespace HostToolsNetTest
 
             // 13.5: close joins.
             var me = HostPlayer;
-            ModMenu.Open(me);
-            yield return WaitFor(() => ModMenu.IsOpen(me), 8f);
-            yield return Wait(1f);
-            Check("the Tab menu's Server entry opens", KitProbe.OpenEntry(me, "Server"));
-            yield return Frames(3);
-            KitProbe.Move(me, "Close joins", 1);
-            yield return Wait(1.5f);
+            yield return OpenServerPage(me);
+            yield return MoveCloseJoins(me, 1);
             Check("closed: Host Tools' hold is in the game's joinable set", Edition.HoldsJoinLock(hn));
-            KitProbe.Move(me, "Close joins", -1);
-            yield return Wait(1.5f);
+            yield return MoveCloseJoins(me, -1);
             Check("open again: the hold is out", !Edition.HoldsJoinLock(hn));
             ModMenu.Close(me);
             yield return WaitFor(() => !ModMenu.IsOpen(me), 4f);
@@ -1442,7 +1449,7 @@ namespace HostToolsNetTest
             yield return Until(() => BannerAt(message, t0) >= 0f, 20f, o);
             seen.BannerAt = BannerAt(message, t0);
             var off = new Outcome();
-            yield return Until(() => !Net.IsOnlineClient || OnMainMenu, 30f, off);
+            yield return Until(() => !Net.IsOnlineClient || OnMainMenu, 90f, off);   // the host counts its 4 s in game time
             seen.GoneAt = Now;
             Check($"client: the {what} message shows on this PC", seen.BannerAt >= 0f, BannersSince(t0));
             Check($"client: the disconnect follows the message, not at once", off.Ok && seen.BannerAt >= 0f && seen.GoneAt - seen.BannerAt >= 2f,
@@ -1717,7 +1724,7 @@ namespace HostToolsNetTest
             result.Ok = false;
             if (p && p.IsShowing())
             {
-                yield return Wait(0.6f);   // the game's prompt buttons ignore clicks for 0.3 s
+                yield return PromptReady(pc);
                 var bs = p.GetComponentsInChildren<Button>(false);
                 var names = bs.Select(ButtonText).ToList();
                 int i = names.FindIndex(n => string.Equals(n, "Yes", StringComparison.OrdinalIgnoreCase));
@@ -1728,6 +1735,22 @@ namespace HostToolsNetTest
             }
             else result.Detail = "no prompt showed";
             result.Seconds = Now - t0;
+        }
+
+        /// <summary>
+        /// Waits until a showing prompt's buttons can be pressed: they're off for 0.3 s of game time, longer in real time at a low
+        /// frame rate, and a click before that closes the prompt without its answer.
+        /// </summary>
+        private static IEnumerator PromptReady(PlayerController pc)
+        {
+            yield return Until(() =>
+            {
+                var p = BasicPrompt(pc);
+                if (!p || !p.IsShowing()) return true;
+                var bs = p.GetComponentsInChildren<Button>(false);
+                return bs.Length > 0 && bs.All(b => b.interactable);
+            }, 20f);
+            yield return Wait(0.2f);
         }
 
         private static string ButtonText(Button b)
@@ -1803,7 +1826,7 @@ namespace HostToolsNetTest
             yield return Shot("client-travel-refused");
             yield return Wait(8f);
             Check("client: still on the island", ModWorld.Kind == WorldKind.Island && IslandLoaded, $"{ModWorld.Kind}");
-            if (BasicPrompt(pc) && BasicPrompt(pc).IsShowing()) yield return ClickPrompt(pc, 0);
+            if (BasicPrompt(pc) && BasicPrompt(pc).IsShowing()) { yield return PromptReady(pc); yield return ClickPrompt(pc, 0); }
             detail($"asked '{ask}'; then '{shown}'; banners {BannersSince(yes)}");
         }
 
@@ -1836,7 +1859,7 @@ namespace HostToolsNetTest
             bool island = ModWorld.Kind == WorldKind.Island && IslandLoaded;
             StepData((island ? "island" : "away") + "\n" + string.Join("\n", banners));
             detail($"asked {asked.Ok}; island {island}; banners: {BannersSince(t)}");
-            if (BasicPrompt(pc) && BasicPrompt(pc).IsShowing()) yield return ClickPrompt(pc, 0);
+            if (BasicPrompt(pc) && BasicPrompt(pc).IsShowing()) { yield return PromptReady(pc); yield return ClickPrompt(pc, 0); }
         }
 
         private IEnumerator ClientCheatsMenuSpawn(Action<string> detail)
@@ -1906,7 +1929,7 @@ namespace HostToolsNetTest
             foreach (var pc in LocalPcs())
             {
                 yield return LeaveSeat(pc);
-                if (BasicPrompt(pc) && BasicPrompt(pc).IsShowing()) { yield return ClickPrompt(pc, 0); clicked++; }
+                if (BasicPrompt(pc) && BasicPrompt(pc).IsShowing()) { yield return PromptReady(pc); yield return ClickPrompt(pc, 0); clicked++; }
             }
             detail($"{clicked} prompts closed");
         }
