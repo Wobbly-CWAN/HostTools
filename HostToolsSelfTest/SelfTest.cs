@@ -128,7 +128,25 @@ namespace HostToolsSelfTest
             Set("Announce", "Repeat", false);
             Set("Rules", "TravelStaffOnly", false);
             foreach (var g in ModPatches.Of(mod)) Check($"patch group '{g.Name}' is on", g.Active, g.Error ?? "");
+            NoScriptCalls();
             return true;
+        }
+
+        // This run has no WobblyScript: Host Tools must say so and load as ever. The line was logged before this plugin
+        // existed, so it's read from BepInEx's log file.
+        private void NoScriptCalls()
+        {
+            if (PluginLoaded("cwan.wobblyscript")) { Skip("no script calls without WobblyScript", "WobblyScript is installed"); return; }
+            string log;
+            try
+            {
+                using (var file = new FileStream(Path.Combine(Paths.BepInExRootPath, "LogOutput.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (var reader = new StreamReader(file)) log = reader.ReadToEnd();
+            }
+            catch (Exception e) { Check("BepInEx's log can be read", false, e.Message); return; }
+            Check("without WobblyScript: 'no script calls' is logged, and nothing failed to load",
+                log.Contains("WobblyScript isn't installed: no script calls") && !log.Contains("TypeLoadException")
+                && !log.Contains("Could not load file or assembly 'WobblyScript"));
         }
 
         private void Set<T>(string section, string key, T value)

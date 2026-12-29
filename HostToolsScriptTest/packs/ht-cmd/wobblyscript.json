@@ -1,0 +1,2 @@
+{ "id": "ht-cmd", "name": "HT command", "version": "0.1.0", "wobblyscript": "1.0",
+  "uses": { "httest.report": 1, "hosttools.kick": 1 }, "grants": [ "hosttools.kick" ] }

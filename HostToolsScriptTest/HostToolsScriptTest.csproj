@@ -1,0 +1,43 @@
+<Project Sdk="WobblyCWAN.Sdk/0.2.0">
+  <!-- In-game test of Host Tools' script calls, with Host Tools, WobblyScript and test packs on one PC. Never released.
+       It hosts from the Custom Game window over direct IP on this PC only (no lobby), with WobblyScript's self-test SafeHost.
+       Build (HostTools first): dotnet build HostToolsScriptTest -c Release -p:KitDir=<folder with net472/ and net6.0/ kits>
+       SafeHost.cs comes from a WobblyScript checkout beside this one (-p:WobblyScriptRepo=<folder> otherwise). -->
+  <PropertyGroup>
+    <AssemblyName>HostToolsScriptTest</AssemblyName>
+    <RootNamespace>HostToolsScriptTest</RootNamespace>
+    <Product>HostToolsScriptTest</Product>
+    <Version>0.0.1</Version>
+    <BepInExPluginGuid>cwan.hosttools.scripttest</BepInExPluginGuid>
+    <Nullable>disable</Nullable>
+    <!-- CS0649: SafeHost has two fields only WobblyScript's two-PC run sets. -->
+    <NoWarn>$(NoWarn);BepInEx001;CS0649</NoWarn>
+    <ToolkitVersion>0.7.0</ToolkitVersion>
+    <KitDll Condition="'$(KitDir)' != ''">$(KitDir)/$(TargetFramework)/ModdingToolkit.Testing.dll</KitDll>
+    <HostToolsDll Condition="'$(HostToolsDll)' == ''">$(MSBuildThisFileDirectory)../HostTools/bin/Release/$(TargetFramework)/HostTools.dll</HostToolsDll>
+    <WobblyScriptRepo Condition="'$(WobblyScriptRepo)' == ''">$(MSBuildThisFileDirectory)../../WobblyScript</WobblyScriptRepo>
+  </PropertyGroup>
+
+  <Target Name="NeedKit" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(KitDll)' == ''" Text="Pass -p:KitDir=&lt;folder with net472/ and net6.0/ builds of ModdingToolkit.Testing&gt;." />
+    <Error Condition="'$(KitDll)' != '' And !Exists('$(KitDll)')" Text="No test kit for $(TargetFramework) at $(KitDll)." />
+    <Error Condition="!Exists('$(WobblyScriptRepo)/WobblyScriptSelfTest/SafeHost.cs')" Text="No SafeHost.cs: pass -p:WobblyScriptRepo=&lt;a WobblyScript checkout&gt;." />
+  </Target>
+
+  <ItemGroup>
+    <!-- Steam only: the file is empty on Game Pass. -->
+    <Compile Include="$(WobblyScriptRepo)/WobblyScriptSelfTest/SafeHost.cs" Link="SafeHost.cs" />
+    <!-- The results HostToolsRulesTest lists, checked against the enum in the game. -->
+    <Compile Include="../HostToolsRulesTest/ApiResults.cs" Link="ApiResults.cs" />
+    <EmbeddedResource Include="packs/**/*.json;packs/**/*.lua" LogicalName="packs/$([System.String]::Copy('%(RecursiveDir)').Replace('\','/'))%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="ModdingToolkit.Testing" HintPath="$(KitDll)" Private="false" />
+    <Reference Include="HostTools" HintPath="$(HostToolsDll)" Private="false" />
+    <Reference Include="WobblyScript" HintPath="$(MSBuildThisFileDirectory)../lib/WobblyScript/$(TargetFramework)/WobblyScript.dll" Private="false" />
+    <GameReference Include="Game;Utils;HawkNetworking;IngameDebugConsole.Runtime;Rewired_Core;UnityEngine.UI;Unity.TextMeshPro" />
+    <GameReference Include="HawkNetworkingPlugins" Condition="'$(TargetFramework)' == 'net472'" />
+    <GameReference Include="EOS" Condition="'$(TargetFramework)' == 'net6.0'" />
+  </ItemGroup>
+</Project>
