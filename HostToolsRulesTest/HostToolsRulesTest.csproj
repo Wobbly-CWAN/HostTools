@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Offline tests of the script calls' rules (HostTools/Scripting/ScriptRules.cs): no game, toolkit or WobblyScript.
+       Run: dotnet run -c Release (in this folder). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- net6.0 is the Game Pass build's runtime. -->
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../HostTools/Scripting/ScriptRules.cs" />
+  </ItemGroup>
+</Project>
