@@ -76,9 +76,15 @@ namespace HostTools
             public string Name { get; internal set; }
             public string Reason { get; internal set; }
             public string By { get; internal set; }
+            // For the script events: who left on a kick, and the PC's number in this session (null when it isn't here).
+            internal KickScope? Scope { get; set; }
+            internal int? Pc { get; set; }
         }
 
-        /// <summary>After a kick. The kick that follows a ban raises only <see cref="PlayerBanned"/>.</summary>
+        /// <summary>
+        /// After a kick: Host Tools' own, and one another mod makes through <c>ModPlayer.Disconnect</c> in a custom game.
+        /// The kick that follows a ban raises only <see cref="PlayerBanned"/>.
+        /// </summary>
         public static event Action<PlayerActionArgs> PlayerKicked;
 
         /// <summary>After a new ban, of a player here or of an ID.</summary>
@@ -130,15 +136,18 @@ namespace HostTools
 
         // ---- internal ----
 
-        internal static void RaiseKicked(ModPlayer p, PlatformId id, string name, string reason, string by) => Raise(PlayerKicked, p, id, name, reason, by);
-        internal static void RaiseBanned(ModPlayer p, PlatformId id, string name, string reason, string by) => Raise(PlayerBanned, p, id, name, reason, by);
+        internal static void RaiseKicked(ModPlayer p, PlatformId id, string name, string reason, string by, KickScope scope, int pc) =>
+            Raise(PlayerKicked, p, id, name, reason, by, scope, pc);
+        internal static void RaiseBanned(ModPlayer p, PlatformId id, string name, string reason, string by, int? pc) =>
+            Raise(PlayerBanned, p, id, name, reason, by, null, pc);
 
-        private static void Raise(Action<PlayerActionArgs> e, ModPlayer p, PlatformId id, string name, string reason, string by)
+        private static void Raise(Action<PlayerActionArgs> e, ModPlayer p, PlatformId id, string name, string reason, string by, KickScope? scope, int? pc)
         {
             if (e == null) return;
             var args = new PlayerActionArgs
             {
                 Player = p, Platform = id.Known ? id.Platform.ToString() : "", Id = id.Id ?? "", Name = name ?? "", Reason = reason ?? "", By = by ?? "",
+                Scope = scope, Pc = pc,
             };
             foreach (Action<PlayerActionArgs> h in e.GetInvocationList())
                 ModSafe.Run(HostToolsPlugin.Instance, "a Host Tools event handler", () => h(args));

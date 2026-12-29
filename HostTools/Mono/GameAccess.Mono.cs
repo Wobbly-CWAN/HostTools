@@ -10,6 +10,7 @@ using System.Runtime.CompilerServices;
 using HarmonyLib;
 using HawkNetworking;
 using ModdingToolkit;
+using UnityEngine;
 using UnityEngine.Localization;
 
 namespace HostTools
@@ -226,6 +227,19 @@ namespace HostTools
             their.localizedString = text;
             declined.reason_TheirPrompt = their;
             return declined.SerializeNonAlloc();
+        }
+
+        /// <summary>The keys of the game's emotes, or null while the game has no emote data loaded.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static List<string> EmoteKeys()
+        {
+            var all = Resources.FindObjectsOfTypeAll<EmoteDataScriptableObject>();
+            if (all.Length == 0) return null;
+            if (!(AccessTools.Field(typeof(EmoteDataScriptableObject), "emoteDatas")?.GetValue(all[0]) is Array datas)) return null;
+            var keys = new List<string>();
+            foreach (EmoteData d in datas)
+                if (d != null && !string.IsNullOrEmpty(d.key)) keys.Add(d.key);
+            return keys.Count > 0 ? keys : null;
         }
 
         internal static byte[] CopyBytes(GameSegment data)

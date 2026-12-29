@@ -1,5 +1,6 @@
 using BepInEx;
 using BepInEx.Logging;
+using HostTools.Scripting;
 using ModdingToolkit;
 using UnityEngine;
 
@@ -12,6 +13,8 @@ namespace HostTools
     /// </summary>
     [BepInPlugin(MyPluginInfo.PLUGIN_GUID, MyPluginInfo.PLUGIN_NAME, MyPluginInfo.PLUGIN_VERSION)]
     [BepInDependency(ModdingToolkitPlugin.PluginGuid, MyPluginInfo.TOOLKIT_MIN)]
+    // Soft: loaded first when it's there, for the script calls; Host Tools runs without it.
+    [BepInDependency(ScriptLink.WobblyScriptGuid, BepInDependency.DependencyFlags.SoftDependency)]
     [ModNetwork(NetworkSide.Host)]
     [TestedGameVersions("1.2.0.0")]
     public sealed class HostToolsPlugin : ToolkitMod
@@ -58,6 +61,7 @@ namespace HostTools
             Session.Ended += OnSessionEnded;
             L.LogInfo($"Host Tools {MyPluginInfo.PLUGIN_VERSION} ready. Rules apply in games started from Custom Game only"
                       + (Settings.TreatEveryHostAsCustom.Value ? " ([Dev] TreatEveryHostAsCustom is on: every online host counts as one)." : "."));
+            ScriptLink.Init(this);
         }
 
         private void Update()
@@ -99,6 +103,7 @@ namespace HostTools
             PhoneBoxRule.Reset();
             TravelRule.Reset();
             GuestJoins.Reset();
+            ScriptLink.SessionEnded();
         }
     }
 }

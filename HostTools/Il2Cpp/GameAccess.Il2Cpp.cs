@@ -9,6 +9,7 @@ using HawkNetworking;
 using Il2CppInterop.Runtime.InteropTypes;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using ModdingToolkit;
+using UnityEngine;
 using UnityEngine.Localization;
 
 namespace HostTools
@@ -148,6 +149,23 @@ namespace HostTools
             their.localizedString = text;
             d.reason_TheirPrompt = their;
             return SerializerDeserializerExtensions.SerializeNonAlloc(ModInterop.As<IHawkMessage>(d));
+        }
+
+        /// <summary>The keys of the game's emotes, or null while the game has no emote data loaded.</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        internal static List<string> EmoteKeys()
+        {
+            var all = Resources.FindObjectsOfTypeAll<EmoteDataScriptableObject>();
+            if (all.Length == 0) return null;
+            var datas = all[0].emoteDatas;
+            if (datas == null) return null;
+            var keys = new List<string>();
+            for (int i = 0; i < datas.Length; i++)
+            {
+                var d = datas[i];
+                if (d != null && !string.IsNullOrEmpty(d.key)) keys.Add(d.key);
+            }
+            return keys.Count > 0 ? keys : null;
         }
 
         internal static byte[] CopyBytes(GameSegment data)

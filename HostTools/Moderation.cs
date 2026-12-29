@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using HostTools.Scripting;
 using ModdingToolkit;
 using UnityEngine;
 
@@ -35,6 +36,9 @@ namespace HostTools
             if (d.OnlyThisPlayer) Mark(LeavingGuest, d.Player.NetworkId, d.Message);
             else Mark(LeavingPc, d.Player.ConnectionId, d.Message);
             AuditLog.Write(by, d.OnlyThisPlayer ? "kick player" : "kick pc", target, d.Message ?? "");
+            int pc = e != null ? ScriptLink.PcOf(e) : ScriptLink.Pcs.Of(null, d.Player.ConnectionId, d.Player.IsLocal, out _);
+            Api.RaiseKicked(d.Player, e?.Id ?? default, e?.Name ?? d.Player.Name, d.Message, by,
+                d.OnlyThisPlayer ? Api.KickScope.Player : Api.KickScope.Pc, pc);
         });
 
         internal static Api.Result Check(PlayerEntry e)
@@ -73,6 +77,7 @@ namespace HostTools
             var leaving = Leaving(e, scope, out var effective);
             bool guest = effective == Api.KickScope.Player;
             string msg = string.IsNullOrWhiteSpace(message) ? null : message.Trim();
+            int pc = ScriptLink.PcOf(e);
             var d = e.Player.Disconnect(HostToolsPlugin.Instance, msg, onlyThisPlayer: guest);
             if (d == ModDisconnectResult.AlreadyLeaving) return Api.Result.Done;   // already on its way out: no second line or event
             if (d != ModDisconnectResult.Done) return Of(d);
@@ -80,7 +85,7 @@ namespace HostTools
             else Mark(LeavingPc, e.Player.ConnectionId, msg);
             AuditLog.Write(actor, guest ? "kick player" : "kick pc",
                 guest ? $"{Target(e)} (only this guest leaves)" : $"{Names(leaving)} {e.Id} (whole PC leaves)", reason);
-            Api.RaiseKicked(e.Player, e.Id, e.Name, reason, actor);
+            Api.RaiseKicked(e.Player, e.Id, e.Name, reason, actor, effective, pc);
             return Api.Result.Done;
         }
 
@@ -113,7 +118,7 @@ namespace HostTools
             if (added)
             {
                 AuditLog.Write(actor, "ban", Target(e), reason);
-                Api.RaiseBanned(e.Player, e.Id, e.Name, reason, actor);
+                Api.RaiseBanned(e.Player, e.Id, e.Name, reason, actor, ScriptLink.PcOf(e));
             }
             if (!IsLeavingPc(e))
             {
@@ -132,7 +137,8 @@ namespace HostTools
             if (!id.Known) return Api.Result.NoPlatformId;
             if (!BanStore.Add(id, name, actor, reason)) return Api.Result.AlreadyBanned;
             AuditLog.Write(actor, "ban", $"{name} {id}".Trim(), reason);
-            Api.RaiseBanned(null, id, name, reason, actor);
+            var here = Roster.Read().FirstOrDefault(x => !x.OnHostMachine && x.Id.Known && string.Equals(x.Id.Key, id.Key, StringComparison.OrdinalIgnoreCase));
+            Api.RaiseBanned(null, id, name, reason, actor, here != null ? ScriptLink.PcOf(here) : (int?)null);
             // Someone with that ID may be playing right now. Only in a custom game: the plain Host button stays vanilla (D86).
             if (CustomSession.Active)
             {
