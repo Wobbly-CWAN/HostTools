@@ -21,4 +21,10 @@
     <GameReference Include="Game;Utils;HawkNetworking;Unity.Localization" />
     <GameReference Include="EOS" Edition="GamePass" />
   </ItemGroup>
+
+  <!-- Reference only, for the script calls in Scripting/ (see lib/WobblyScript/README.txt). Never copied to the output or the zips:
+       Host Tools runs without WobblyScript. -->
+  <ItemGroup>
+    <Reference Include="WobblyScript" HintPath="$(MSBuildThisFileDirectory)../lib/WobblyScript/$(TargetFramework)/WobblyScript.dll" Private="false" />
+  </ItemGroup>
 </Project>
