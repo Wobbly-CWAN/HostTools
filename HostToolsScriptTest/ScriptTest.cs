@@ -201,8 +201,8 @@ namespace HostToolsScriptTest
 #endif
         }
 
-        // The first sign that somebody else could get in ends the run. A connection too many has to last 5 s: a PC that joins
-        // again can be counted twice for a moment.
+        // The first sign that somebody else could get in ends the run. In the two-PC run a connection too many has to last 5 s:
+        // the other PC joins again and can be counted twice for a moment. Outside it there is no grace.
         private IEnumerator Tripwire()
         {
             float since = -1f;
@@ -211,7 +211,7 @@ namespace HostToolsScriptTest
                 var why = GuardProblem();
                 if (why == null || !why.Contains("other connection")) since = -1f;
                 else if (since < 0f) since = Time.realtimeSinceStartup;
-                if (why != null && (since < 0f || Time.realtimeSinceStartup - since > 5f))
+                if (why != null && (!IsNetHost || since < 0f || Time.realtimeSinceStartup - since > 5f))
                 {
                     Check("SAFE nobody else can be in the game", false, why);
                     Leave();

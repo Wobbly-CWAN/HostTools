@@ -15,14 +15,17 @@ end
 
 local tasks = {}
 
--- T1: only the host's own players are here, so every kick here must be refused.
+-- T1: only the host's own players are here, so every kick here must be refused. Anybody else who got in is left alone.
 function tasks.refuse()
-  for _, p in ipairs(players.all()) do
-    local id = tostring(p.id)
-    say("can " .. id, kick.can(p, "pc"))
-    say("kick " .. id, kick.kick(p, { reason = "t1 refusal", message = "t1 refusal" }))
+  local p
+  for _, q in ipairs(players.all()) do
+    if q.is_local then
+      p = p or q
+      local id = tostring(q.id)
+      say("can " .. id, kick.can(q, "pc"))
+      say("kick " .. id, kick.kick(q, { reason = "t1 refusal", message = "t1 refusal" }))
+    end
   end
-  local p = players.all()[1]
   say("long_reason", pcall(kick.kick, p, { reason = string.rep("x", 201) }))
   say("long_message", pcall(kick.kick, p, { message = string.rep("x", 201) }))
   say("bad_scope", pcall(kick.kick, p, { scope = "all" }))

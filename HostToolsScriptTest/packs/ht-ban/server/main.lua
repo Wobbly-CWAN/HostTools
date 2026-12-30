@@ -5,12 +5,14 @@ local function say(key, a, b, c) report.say(key .. "=" .. tostring(a) .. "|" .. 
 
 local tasks = {}
 
--- T1: only the host's own players are here, so every ban must be refused.
+-- T1: only the host's own players are here, so every ban must be refused. Anybody else who got in is left alone.
 function tasks.refuse()
   for _, p in ipairs(players.all()) do
-    local id = tostring(p.id)
-    say("can " .. id, ban.can(p))
-    say("ban " .. id, ban.ban(p, { reason = "t1 refusal", message = "t1 refusal" }))
+    if p.is_local then
+      local id = tostring(p.id)
+      say("can " .. id, ban.can(p))
+      say("ban " .. id, ban.ban(p, { reason = "t1 refusal", message = "t1 refusal" }))
+    end
   end
 end
 
