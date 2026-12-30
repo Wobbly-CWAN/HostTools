@@ -138,7 +138,7 @@ namespace HostTools.Scripting
             if (c.ForPlayer && !c.Require(Caps.Kick)) return;
 
             var e = Roster.Of(player);
-            var why = Target(e);
+            var why = Target(e, scope);
             if (why != Why.Ok) { Refuse(c, why); return; }
             double now = Time.realtimeSinceStartup;
             var rates = c.Script.State<Rates>();
@@ -159,7 +159,7 @@ namespace HostTools.Scripting
             var word = c.Args[1];
             if (!ScopeOf(c, word, out var scope)) return;
             var e = Roster.Of(player);
-            var why = Target(e);
+            var why = Target(e, scope);
             if (why == Why.Ok && !c.Script.State<Rates>().Free(Time.realtimeSinceStartup, KickGap, KickMax, KickWindow)) why = Why.Rate;
             if (why != Why.Ok) { Refuse(c, why); return; }
             Moderation.Leaving(e, scope, out var applied);
@@ -208,7 +208,7 @@ namespace HostTools.Scripting
         // Moderation.Ban still disconnects an ID that's banned already, without a line: a script never gets that far.
         private static Why Bannable(PlayerEntry e)
         {
-            var why = Target(e);
+            var why = Target(e, Api.KickScope.Pc);
             if (why != Why.Ok) return why;
             if (!e.Id.Known) return Why.NoPlatformId;
             return BanStore.IsBanned(e.Id) ? Why.AlreadyBanned : Why.Ok;
@@ -218,8 +218,10 @@ namespace HostTools.Scripting
 
         private static Why Active() => !Session.IsOnlineHost ? Why.NotHost : !CustomSession.Active ? Why.NotCustomGame : Why.Ok;
 
-        private static Why Target(PlayerEntry e) => ScriptRules.Check(Session.IsOnlineHost, CustomSession.Active,
-            e != null && e.Connection != null, e != null && e.OnHostMachine, e != null && Staff.IsStaff(e.Player), Moderation.IsLeaving(e));
+        // Staff counts for everyone who would leave, as in a person's kick.
+        private static Why Target(PlayerEntry e, Api.KickScope scope) => ScriptRules.Check(Session.IsOnlineHost, CustomSession.Active,
+            e != null && e.Connection != null, e != null && e.OnHostMachine,
+            e != null && Moderation.Leaving(e, scope, out _).Any(x => Staff.IsStaff(x.Player)), Moderation.IsLeaving(e));
 
         // false, why: what an action answers.
         private static void Refuse(ScriptCall c, Why why) => c.Return(ScriptValue.Of(false), ScriptValue.Of(ScriptRules.Word(why)));
