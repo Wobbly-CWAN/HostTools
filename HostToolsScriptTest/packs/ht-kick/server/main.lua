@@ -37,16 +37,22 @@ end
 -- T2: the joined PC's guest alone, then at once its first player, which the rate has to refuse.
 function tasks.rate(guest, first)
   local g, f = who(guest), who(first)
+  if not g then report.say("placement=no player " .. guest) return end
+  if not f then report.say("placement=no player " .. first) return end
   say("guest", kick.kick(g, { scope = "player", reason = "t2 guest kick", message = guest_message }))
   say("rate", kick.kick(f, { reason = "t2 pc kick", message = pc_message }))
 end
 
 function tasks.message(first)
-  say("message", kick.kick(who(first), { reason = "t2 pc kick", message = pc_message }))
+  local f = who(first)
+  if not f then report.say("placement=no player " .. first) return end
+  say("message", kick.kick(f, { reason = "t2 pc kick", message = pc_message }))
 end
 
 function tasks.silent(first)
-  say("silent", kick.kick(who(first), { reason = "t2 silent kick" }))
+  local f = who(first)
+  if not f then report.say("placement=no player " .. first) return end
+  say("silent", kick.kick(f, { reason = "t2 silent kick" }))
 end
 
 addons.register{ id = "main", start = function()

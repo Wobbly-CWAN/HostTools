@@ -79,6 +79,30 @@ namespace HostToolsScriptTest
         private static int BanCount() =>
             (int)typeof(Api).Assembly.GetType("HostTools.BanStore").GetProperty("Count", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
 
+        private IEnumerator ShotLater(string name)
+        {
+            yield return Wait(1f);
+            yield return Shot(name);
+        }
+
+        // False when the pack found nobody to act on, so nothing was done.
+        private static bool Acted(string pack)
+        {
+            var nobody = Report.Value(pack, "placement");
+            if (nobody != null) Check($"[test placement] the player {pack} was to act on is there", false, nobody);
+            return nobody == null;
+        }
+
+        // The other PC plays an emote once it is in and has its picture: nothing else tells this PC it is ready.
+        private IEnumerator Ready(TwoPcState t)
+        {
+            var o = new Outcome();
+            int seen = _rawEmotes.Count;
+            yield return Await(() => _rawEmotes.Skip(seen).Contains(t.FirstId + "|Thumbs Up"), 60f, o);
+            Check("[test placement] the other PC says it is in and has its picture (an emote)", o.Ok, $"{o.Seconds:F0} s");
+            yield return Wait(3f);
+        }
+
         private IEnumerator Banner(string what, string want, float since)
         {
             var o = new Outcome();
@@ -142,9 +166,9 @@ namespace HostToolsScriptTest
             yield return Guard("T2 step 1: the other PC joins", Joins(t), NetWaitSeconds.Value + 120f);
             if (!_abort) yield return Guard("T2 step 2: its emotes", RemoteEmotes(t), 200f);
             if (!_abort) yield return Guard("T2 step 6: a guest kick, then the rate", GuestAndRate(t), 300f);
-            if (!_abort) yield return Guard("T2 step 4: it joins again", JoinsAgain(t, "after the kick with a message"), 300f);
+            if (!_abort) yield return Guard("T2 step 4: it joins again", JoinsAgain(t, "after the kick with a message"), 360f);
             if (!_abort) yield return Guard("T2 step 7: a kick without a message", SilentKick(t), 120f);
-            if (!_abort) yield return Guard("T2 step 4: it joins again", JoinsAgain(t, "after the kick without a message"), 300f);
+            if (!_abort) yield return Guard("T2 step 4: it joins again", JoinsAgain(t, "after the kick without a message"), 360f);
             if (!_abort) yield return Guard("T2 step 8: a ban", BanStep(t), 600f);
             Skip("T2 step 3 Vote Kick", "the pack isn't written yet");
             Skip("T2 step 5 a joined player's command refused", "a PC without the toolkit has no console to type it in");
@@ -210,30 +234,45 @@ namespace HostToolsScriptTest
         {
             var o = new Outcome();
             yield return Await(() => Guest() != null, 120f, o);
-            if (!Placed("the other PC's split-screen guest joins", o.Ok && First() != null, $"{Remotes().Count} remote players")) yield break;
-            yield return Wait(5f);
-            var guest = Guest();
-            string guestId = Id(guest), guestName = guest.Name;
+            // No guest is not the end of the run: the kicks of the whole PC don't need one.
+            Check("[test placement] the other PC's split-screen guest joins", o.Ok, $"{Remotes().Count} remote players");
+            if (!Placed("the other PC's first player is still in", First() != null)) yield break;
+            DateTime mark;
+            float since;
+            List<Api.AuditEntry> lines;
+            if (Guest() != null)
+            {
+                yield return Wait(5f);
+                var guest = Guest();
+                string guestId = Id(guest), guestName = guest.Name;
 
-            var mark = Mark();
-            float since = Time.realtimeSinceStartup;
-            yield return Ask(Kick, "rate " + guestId + " " + t.FirstId);
-            Expect("[bridge] a script drops the joined PC's guest alone", Kick, "guest", "true|player|nil");
-            Expect("[bridge] the next kick at once is refused for the rate", Kick, "rate", "false|rate|nil");
-            t.LastKick = Time.realtimeSinceStartup;
-            var lines = Audit(mark);
-            Bridge("the audit line names the pack: kick player by script " + Kick,
-                lines.Count(a => a.Action == "kick player" && a.Actor == "script " + Kick && a.Target.Contains("(only this guest leaves)")) == 1, Lines(lines));
-            Bridge("one 'refused' audit line, rate limit", lines.Count(a => a.Action == "refused" && a.Actor == "script " + Kick && a.Reason == "rate limit") == 1, Lines(lines));
-            yield return Banner("the guest kick", "HT kick kicked " + guestName + ": t2 guest kick", since);
-            yield return Heard("info.kicked for the guest", "kicked", $"{guestName}|script {Kick}|t2 guest kick|player|{t.Pc}");
-            yield return Await(() => Guest() == null, 30f, o);
-            if (!Bridge("the guest leaves and the first player stays", o.Ok && Here(t.Connection), $"{Remotes().Count} remote players")) { _abort = true; yield break; }
+                mark = Mark();
+                since = Time.realtimeSinceStartup;
+                yield return Ask(Kick, "rate " + guestId + " " + t.FirstId);
+                StartCoroutine(ShotLater("host-after-rate"));
+                if (Acted(Kick))
+                {
+                    Expect("[bridge] a script drops the joined PC's guest alone", Kick, "guest", "true|player|nil");
+                    Expect("[bridge] the next kick at once is refused for the rate", Kick, "rate", "false|rate|nil");
+                    t.LastKick = Time.realtimeSinceStartup;
+                    lines = Audit(mark);
+                    Bridge("the audit line names the pack: kick player by script " + Kick,
+                        lines.Count(a => a.Action == "kick player" && a.Actor == "script " + Kick && a.Target.Contains("(only this guest leaves)")) == 1, Lines(lines));
+                    Bridge("one 'refused' audit line, rate limit", lines.Count(a => a.Action == "refused" && a.Actor == "script " + Kick && a.Reason == "rate limit") == 1, Lines(lines));
+                    yield return Banner("the guest kick", "HT kick kicked " + guestName + ": t2 guest kick", since);
+                    yield return Heard("info.kicked for the guest", "kicked", $"{guestName}|script {Kick}|t2 guest kick|player|{t.Pc}");
+                    yield return Await(() => Guest() == null, 30f, o);
+                    if (!Bridge("the guest leaves and the first player stays", o.Ok && Here(t.Connection), $"{Remotes().Count} remote players")) { _abort = true; yield break; }
+                }
+            }
+            else Skip("T2 step 6 the guest kick and the rate", "no guest joined");
 
             yield return Until(() => Time.realtimeSinceStartup - t.LastKick >= AfterKick, AfterKick + 5f);
             mark = Mark();
             since = Time.realtimeSinceStartup;
             yield return Ask(Kick, "message " + t.FirstId);
+            StartCoroutine(ShotLater("host-after-message"));
+            if (!Acted(Kick)) { _abort = true; yield break; }
             Expect("[bridge] 11 s later the same call passes and takes the whole PC", Kick, "message", "true|pc|nil");
             t.LastKick = Time.realtimeSinceStartup;
             // The PC leaving is watched first: it joins again soon, maybe under the same connection number.
@@ -253,9 +292,9 @@ namespace HostToolsScriptTest
         {
             var o = new Outcome();
             yield return Await(() => First() != null, 240f, o);
-            if (!Placed("the other PC joins again " + when, o.Ok, $"{o.Seconds:F0} s")) yield break;
+            if (!Placed("the other PC joins again " + when, o.Ok, $"{o.Seconds:F0} s; see the other PC's log: 'join refused' = the game refused it")) yield break;
             Note(t, First());
-            yield return Wait(6f);
+            yield return Ready(t);
             yield return Ask(Read, "read");
             Expect("[bridge] info.pc is the same number as before", Read, "pc " + t.FirstId, t.Pc + "|true");
         }
@@ -266,6 +305,8 @@ namespace HostToolsScriptTest
             var mark = Mark();
             float since = Time.realtimeSinceStartup;
             yield return Ask(Kick, "silent " + t.FirstId);
+            StartCoroutine(ShotLater("host-after-silent"));
+            if (!Acted(Kick)) { _abort = true; yield break; }
             Expect("[bridge] a script kick without a message", Kick, "silent", "true|pc|nil");
             t.LastKick = Time.realtimeSinceStartup;
             var o = new Outcome();
@@ -286,6 +327,7 @@ namespace HostToolsScriptTest
             var mark = Mark();
             float since = Time.realtimeSinceStartup;
             yield return Ask(Ban, "ban");
+            StartCoroutine(ShotLater("host-after-ban"));
             Expect("[bridge] a script bans the joined player", Ban, "ban", "true|true|nil");
             Bridge("the ban is stored for its direct-IP ID", Api.IsBanned("DirectIp", t.Ip) && BanCount() == bans + 1, $"{bans} -> {BanCount()}");
             yield return Await(() => !Here(t.Connection), 30f, o);
@@ -307,6 +349,7 @@ namespace HostToolsScriptTest
             yield return Await(() => First() != null, 240f, o);
             if (!Placed("after the unban the other PC is in again (it is left able to join)", o.Ok, $"{o.Seconds:F0} s")) yield break;
             Note(t, First());
+            yield return Ready(t);
             Info("T2: the other PC is back; ending after its last picture");
         }
     }

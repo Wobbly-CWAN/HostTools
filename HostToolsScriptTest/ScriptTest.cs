@@ -399,7 +399,7 @@ namespace HostToolsScriptTest
         // Has a pack run one of its tasks, and waits for its "done".
         private IEnumerator Ask(string pack, string task)
         {
-            Report.Lines(pack).RemoveAll(l => l == "done=" + task);
+            Report.Lines(pack).RemoveAll(l => l == "done=" + task || l.StartsWith("placement=", StringComparison.Ordinal));
             Report.Ask(pack, task);
             var o = new Outcome();
             yield return Until(() => Report.Lines(pack).Contains("done=" + task), 10f, o);
