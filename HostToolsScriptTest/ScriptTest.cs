@@ -35,8 +35,9 @@ namespace HostToolsScriptTest
         public const string Guid = "cwan.hosttools.scripttest";
         private const string HostToolsGuid = "cwan.hosttools", WobblyScriptGuid = "cwan.wobblyscript";
         private const string Read = "ht-read", Kick = "ht-kick", NoGrant = "ht-nogrant", CmdPack = "ht-cmd", Ban = "ht-ban";
-        private const string Hosted = Read + "," + Kick + "," + NoGrant + "," + CmdPack;
+        private const string Hosted = Read + "," + Kick + "," + NoGrant + "," + CmdPack + "," + Ban;
         private const string KickLabel = "Kick joined players (they can come back)";
+        private const string BanLabel = "Ban joined players (until you unban them)";
         private static readonly string[] Packs = { Read, Kick, NoGrant, CmdPack, Ban };
 
         protected override bool AutoPatch => false;
@@ -154,6 +155,7 @@ namespace HostToolsScriptTest
             var rows = KitProbe.Rows(null);
             string all = string.Join(" | ", rows.Select(r => $"{r.Kind}:{r.Label}"));
             Check("the window asks to allow each pack its permission, in the new words", all.Contains("Allow HT kick: " + KickLabel), all);
+            Check("the window asks to allow the ban pack its permission", all.Contains("Allow HT ban: " + BanLabel), all);
             yield return Shot("custom-game-window");
             var why = SafeHost.Problem();
             Check("still this PC only before Start", why == null, why ?? "");
@@ -207,6 +209,7 @@ namespace HostToolsScriptTest
             Approve(Kick, "hosttools.kick", true);
             Approve(CmdPack, "hosttools.kick", true);
             Approve(NoGrant, "hosttools.kick", false);
+            Approve(Ban, "hosttools.ban", true);
             return true;
         }
 
@@ -345,7 +348,7 @@ namespace HostToolsScriptTest
             said = new StringBuilder();
             yield return Console("ws list", said);
             var list = said.ToString();
-            foreach (var pack in new[] { Read, Kick, CmdPack })
+            foreach (var pack in new[] { Read, Kick, CmdPack, Ban })
                 Check("S0 " + pack + " is running", list.Contains(pack + " Running"), list);
         }
 
@@ -406,6 +409,8 @@ namespace HostToolsScriptTest
         private IEnumerator Refusals()
         {
             var before = Newest();
+            var store = typeof(HostTools.Api).Assembly.GetType("HostTools.BanStore").GetProperty("Count", BindingFlags.NonPublic | BindingFlags.Static);
+            var bans = store.GetValue(null);
             yield return Ask(Kick, "refuse");
             for (int i = 0; i < 2; i++)
             {
@@ -413,6 +418,15 @@ namespace HostToolsScriptTest
                 Expect($"S2 kick.can refuses the host's player {i + 1}", Kick, "can " + id, "false|host|nil");
                 Expect($"S2 kick.kick refuses the host's player {i + 1}", Kick, "kick " + id, "false|host|nil");
             }
+            yield return Ask(Ban, "refuse");
+            for (int i = 0; i < 2; i++)
+            {
+                string id = Id(Local(i));
+                Expect($"S2 ban.can refuses the host's player {i + 1}", Ban, "can " + id, "false|host|nil");
+                Expect($"S2 ban.ban refuses the host's player {i + 1}", Ban, "ban " + id, "false|host|nil");
+                Check($"S2 the host's player {i + 1} isn't banned", !HostTools.Api.IsBanned(Local(i)));
+            }
+            Check("S2 the refused bans store nothing", Equals(store.GetValue(null), bans), $"{bans} -> {store.GetValue(null)}");
             foreach (var (key, text) in new[]
             {
                 ("long_reason", "reason is too long (max 200)"), ("long_message", "message is too long (max 200)"),
