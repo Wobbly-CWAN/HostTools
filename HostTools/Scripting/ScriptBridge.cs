@@ -107,9 +107,8 @@ namespace HostTools.Scripting
                 for (int i = 0; i < keys.Count; i++) list[i + 1] = ScriptValue.Of(keys[i]);
                 c.Return(ScriptValue.Of(list));
             });
-            // Which keys are the thumbs is read off the wheel in a game run; until then a pack is told it isn't known.
-            m.Function("thumbs_up", Unknown);
-            m.Function("thumbs_down", Unknown);
+            m.Function("thumbs_up", c => Thumb(c, ScriptRules.ThumbsUp));
+            m.Function("thumbs_down", c => Thumb(c, ScriptRules.ThumbsDown));
 
             m.Event("played");
             Emotes.Init(plugin);
@@ -117,6 +116,13 @@ namespace HostTools.Scripting
         }
 
         private static void Unknown(ScriptCall c) => c.Return(ScriptValue.Nil, ScriptValue.Of("unknown"));
+
+        private static void Thumb(ScriptCall c, string key)
+        {
+            var found = ScriptRules.Thumb(Emotes.Keys(), key);
+            if (found == null) Unknown(c);
+            else c.Return(ScriptValue.Of(found));
+        }
 
         // ---- hosttools.kick ----
 
@@ -144,11 +150,11 @@ namespace HostTools.Scripting
             var rates = c.Script.State<Rates>();
             if (!rates.Free(now, KickGap, KickMax, KickWindow)) { RateRefused(c, "kick", e.Name, now); Refuse(c, Why.Rate); return; }
 
-            Moderation.Leaving(e, scope, out var applied);
+            var leaving = Moderation.Leaving(e, scope, out var applied);
             why = ScriptRules.Of(Moderation.Kick(e, scope, reason, message, Actor(c)).ToString());
             if (why != Why.Ok) { Refuse(c, why); return; }
             rates.Count(now);
-            TellHost(c, false, e.Name, reason);
+            TellHost(c, false, applied == Api.KickScope.Pc ? Moderation.Names(leaving) : e.Name, reason);
             c.Return(ScriptValue.Of(true), ScriptValue.Of(Word(applied)));
         }
 

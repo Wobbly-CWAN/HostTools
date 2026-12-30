@@ -31,6 +31,7 @@ namespace HostToolsRulesTest
             R13PcHostAndClear();
             R14PlainKey();
             R15Notice();
+            R16Thumbs();
             Console.WriteLine($"RESULT pass={_pass} fail={_fail}");
             return _fail == 0 ? 0 : 1;
         }
@@ -168,6 +169,15 @@ namespace HostToolsRulesTest
             p.Clear();
             int after = p.Of("Steam:2", 2, false, out _);
             Check("R13 Clear starts again", after == 1, after.ToString());
+        }
+
+        private static void R16Thumbs()
+        {
+            var keys = new[] { "Wave", "Thumbs Up", "Thumbs Down" };
+            Check("R16 the thumbs are the wheel's keys", ScriptRules.Thumb(keys, ScriptRules.ThumbsUp) == "Thumbs Up"
+                && ScriptRules.Thumb(keys, ScriptRules.ThumbsDown) == "Thumbs Down");
+            Check("R16 nil while the list is unread or lacks the key",
+                ScriptRules.Thumb(null, ScriptRules.ThumbsUp) == null && ScriptRules.Thumb(new[] { "Wave" }, ScriptRules.ThumbsDown) == null);
         }
 
         private static void R14PlainKey()

@@ -90,6 +90,12 @@ namespace HostTools.Scripting
             return s.Substring(0, cut);
         }
 
+        /// <summary>The wheel's two thumbs, as the game names them.</summary>
+        internal const string ThumbsUp = "Thumbs Up", ThumbsDown = "Thumbs Down";
+
+        /// <summary>The thumb's key when the game's list has it, else null (the list unread, or a game without that key).</summary>
+        internal static string Thumb(ICollection<string> keys, string key) => keys != null && keys.Contains(key) ? key : null;
+
         /// <summary>
         /// Whether a text could be an emote key: what's let through while the game's own list is unknown. A client can send any
         /// text as its emote.

@@ -491,8 +491,8 @@ namespace HostToolsScriptTest
             _keys = bar > 0 && said.Substring(0, bar) != "nil" ? said.Substring(bar + 1).Split('\t').ToList() : new List<string>();
             Check("S5 emotes.keys() lists the game's emotes", _keys.Count > 0, said);
             Info("S5 keys: " + string.Join(" | ", _keys));
-            Expect("S5 thumbs_up() isn't known yet", Read, "thumbs_up", "nil|unknown");
-            Expect("S5 thumbs_down() isn't known yet", Read, "thumbs_down", "nil|unknown");
+            Expect("S5 thumbs_up() is the wheel's thumbs up", Read, "thumbs_up", "Thumbs Up|nil");
+            Expect("S5 thumbs_down() is the wheel's thumbs down", Read, "thumbs_down", "Thumbs Down|nil");
             if (_keys.Count == 0) yield break;
 
             var second = Local(1);
