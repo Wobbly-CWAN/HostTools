@@ -134,6 +134,7 @@ namespace HostToolsSelfTest
 
         // This run has no WobblyScript: Host Tools must say so and load as ever. The line was logged before this plugin
         // existed, so it's read from BepInEx's log file.
+        // On Game Pass HarmonyX logs TypeLoadExceptions of its own for game and interop assemblies: only ours count.
         private void NoScriptCalls()
         {
             if (PluginLoaded("cwan.wobblyscript")) { Skip("no script calls without WobblyScript", "WobblyScript is installed"); return; }
@@ -145,7 +146,8 @@ namespace HostToolsSelfTest
             }
             catch (Exception e) { Check("BepInEx's log can be read", false, e.Message); return; }
             Check("without WobblyScript: 'no script calls' is logged, and nothing failed to load",
-                log.Contains("WobblyScript isn't installed: no script calls") && !log.Contains("TypeLoadException")
+                log.Contains("WobblyScript isn't installed: no script calls")
+                && !log.Split('\n').Any(l => l.Contains("TypeLoadException") && (l.Contains("HostTools") || l.Contains("WobblyScript")))
                 && !log.Contains("Could not load file or assembly 'WobblyScript"));
         }
 
