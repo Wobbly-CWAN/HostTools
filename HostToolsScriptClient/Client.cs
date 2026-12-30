@@ -240,25 +240,26 @@ namespace HostToolsScriptClient
 
         // ================================================================== what this PC shows
 
+        // Every banner on screen, not only the first: a notice of the game's own can be up beside ours.
         private IEnumerator WatchBanners()
         {
-            string last = null;
+            var up = new HashSet<string>();
             while (true)
             {
-                string now = null;
+                var now = new HashSet<string>();
                 foreach (var p in FindObjectsOfType<UINotificationPrompt>())
                 {
                     if (!p || !p.isActiveAndEnabled) continue;
                     var t = p.GetComponentInChildren<TMP_Text>(true);
-                    if (t) { now = t.GetParsedText(); break; }
+                    if (t) now.Add(t.GetParsedText());
                 }
-                if (now != null && now != last)
+                foreach (var text in now.Where(x => !up.Contains(x)))
                 {
-                    _banners.Add((Now, now));
-                    Say("banner: " + now.Replace('\n', '|'));
+                    _banners.Add((Now, text));
+                    Say("banner: " + text.Replace('\n', '|'));
                     StartCoroutine(ShotAfter(1f, "banner-" + _banners.Count));
                 }
-                last = now;
+                up = now;
                 yield return new WaitForSecondsRealtime(0.05f);
             }
         }
