@@ -27,6 +27,7 @@ namespace HostTools
 
         private float _nextSlowTick;
         private int _localPlayers = -1;
+        private bool _rosterWarm;
 
         private void Awake()
         {
@@ -71,6 +72,7 @@ namespace HostTools
             if (Time.unscaledTime < _nextSlowTick) return;
             _nextSlowTick = Time.unscaledTime + 0.5f;
             if (!CustomSession.Active) return;
+            if (!_rosterWarm && Net.LocalPlayers.Count > 0) { _rosterWarm = true; ModSafe.Run(this, "roster warm-up", () => { Roster.Read(); }); }
             // Staff changes when a split-screen player joins or leaves the host's PC.
             int lp = Net.LocalPlayers.Count;
             if (lp != _localPlayers) { _localPlayers = lp; ModPermissions.Refresh(); }
@@ -104,6 +106,7 @@ namespace HostTools
             TravelRule.Reset();
             GuestJoins.Reset();
             ScriptLink.SessionEnded();
+            _rosterWarm = false;
         }
     }
 }
