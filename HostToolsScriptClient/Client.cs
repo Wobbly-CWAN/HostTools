@@ -123,7 +123,8 @@ namespace HostToolsScriptClient
                 }
                 else
                 {
-                    var screen = KickedText();
+                    // An old screen that never went away says nothing about this try.
+                    var screen = cleared ? KickedText() : null;
                     if (screen != null) { refused++; Say($"join refused: the game's screen says '{screen}'"); yield return Shot("refused-" + refused); }
                     else { failures++; Say($"no answer from the host within 120 s (try {failures})"); }
                     yield return BackToMenu();
@@ -146,20 +147,34 @@ namespace HostToolsScriptClient
             Say($"in the host's world (join {n})");
             yield return Wait(5f);
             yield return Shot("join-" + n);
-            bool up = false, down = false, asked = false, guestIn = false, guestOut = false;
+            bool guestIn = false, guestOut = false;
+            // The emotes go round every 10 s: the game may drop one, and after a rejoin they tell the host this PC is in.
+            float nextUp = t0 + 15f, downAt = float.MaxValue, askedAt = -1f, nextPicture = 0f;
+            bool askedAgain = false;
+            if (n > 1) { Emote("Thumbs Up"); nextUp = Now + 10f; }
             while (Connected() && !_menu && Now - t0 < _idle.Value)
             {
-                if (n == 1 && !up && Now - t0 >= 15f) { up = true; Emote("Thumbs Up"); }
-                if (n == 1 && !down && Now - t0 >= 20f) { down = true; Emote("Thumbs Down"); }
-                if (n == 1 && !asked && Now - t0 >= 35f) { asked = true; AddGuest(); }
+                if ((n > 1 || !guestOut) && Now >= nextUp)
+                {
+                    nextUp = Now + 10f;
+                    Emote("Thumbs Up");
+                    if (n == 1) downAt = Now + 2f;
+                }
+                if (!guestOut && Now >= downAt) { downAt = float.MaxValue; Emote("Thumbs Down"); }
+                if (n == 1 && askedAt < 0f && Now - t0 >= 40f) { askedAt = Now; AddGuest(); }
+                if (askedAt >= 0f && !askedAgain && !guestIn && Now - askedAt >= 20f && LocalPcs().Count < 2) { askedAgain = true; AddGuest(); }
                 int locals = LocalPcs().Count;
                 if (locals >= 2) { if (!guestIn) Say("a split-screen guest is in"); guestIn = true; }
                 if (guestIn && !guestOut && locals == 1 && Connected() && LocalPcs()[0]) { guestOut = true; Say("the split-screen guest was dropped; the first player is still in"); }
+                // The kick of this PC comes a little later: pictures until then, whatever the banners' text reads as.
+                if (guestOut && Now >= nextPicture) { nextPicture = Now + 1f; StartCoroutine(Shot("waiting-" + n)); }
                 yield return null;
             }
             float gone = Now;
             bool ended = !Connected() || _menu;
             Say($"out of the host's world after {gone - t0:F0} s (join {n})");
+            yield return Wait(1f);
+            yield return Shot("out-" + n);
             var banners = _banners.Where(b => b.at >= t0).ToList();
             var ours = banners.Where(b => b.text.StartsWith(Shared.MessageStart, StringComparison.Ordinal)).ToList();
             if (n == Joins) { Check("client: the host ends the last session", ended, ""); yield break; }
