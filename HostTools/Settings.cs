@@ -37,7 +37,7 @@ namespace HostTools
             LobbyName = c.Bind("Server", "LobbyName", "",
                 "The lobby's name in the game's server browser, for custom games. Empty: the game's default, the host's name.");
 
-            AnnounceMessage = c.Bind("Announce", "Message", "Welcome! Be kind to each other.",
+            AnnounceMessage = c.Bind("Announce", "Message", "Welcome to the game.",
                 "The announcement: shown as a banner on every machine by \"send now\" and by the repeat.");
             AnnounceRepeat = c.Bind("Announce", "Repeat", false, "Send the announcement every RepeatMinutes while hosting a custom game.");
             AnnounceMinutes = c.Bind("Announce", "RepeatMinutes", 15, new ConfigDescription("Minutes between repeated announcements.",
