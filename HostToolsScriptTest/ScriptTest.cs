@@ -18,6 +18,7 @@ using System.Text;
 using BepInEx;
 using BepInEx.Configuration;
 using HawkNetworking;
+using HostTools.Scripting;
 using HostToolsRulesTest;
 using IngameDebugConsole;
 using ModdingToolkit;
@@ -150,6 +151,7 @@ namespace HostToolsScriptTest
             yield return Wait(3f);
 
             yield return Guard("S0 modules", Modules());
+            yield return Guard("S0 names", Names());
             yield return Guard("S1 reads", Reads());
             yield return Guard("S2 refusals", Refusals());
             yield return Guard("S3 permissions", Permissions());
@@ -440,6 +442,49 @@ namespace HostToolsScriptTest
             var list = said.ToString();
             foreach (var pack in new[] { Read, Kick, CmdPack, Ban })
                 Check("S0 " + pack + " is running", list.Contains(pack + " Running"), list);
+        }
+
+        // Each module's table as a pack sees it, and its events, against the one list the code registers from.
+        private IEnumerator Names()
+        {
+            yield return Ask(Read, "names");
+            yield return Ask(Kick, "names");
+            yield return Ask(Ban, "names");
+            foreach (var (pack, surface) in new[]
+            {
+                (Read, ScriptSurface.Info), (Read, ScriptSurface.Emotes), (Kick, ScriptSurface.Kick), (Ban, ScriptSurface.Ban),
+            })
+            {
+                string prefix = "fn " + surface.Name + ".";
+                var got = Report.Lines(pack).Where(l => l.StartsWith(prefix, StringComparison.Ordinal)).Select(l => l.Substring(prefix.Length))
+                    .Distinct().OrderBy(n => n, StringComparer.Ordinal).ToList();
+                var want = surface.Functions.OrderBy(n => n, StringComparer.Ordinal).ToList();
+                Check("S0 the functions of " + surface.Name + " are ScriptSurface's", got.SequenceEqual(want), string.Join(", ", got));
+                foreach (var e in surface.Events)
+                    Expect("S0 a pack can listen to " + surface.Name + "." + e, Read, "event " + surface.Name + "." + e, "true|nil");
+            }
+            Expect("S0 an event that isn't there is refused", Read, "event nosuch", "false|nil");
+        }
+
+        // Notes every 10 s under 20 fps (as HostToolsNetTest): there the game's clock runs slower than the wall clock, so prompts
+        // and the toolkit's 4 s before a kick take longer.
+        private IEnumerator WatchFrames()
+        {
+            while (!_done)
+            {
+                float real = Time.realtimeSinceStartup, game = Time.unscaledTime, scaled = Time.time, last = real, worst = 0f;
+                int frames = 0;
+                while (Time.realtimeSinceStartup - real < 10f)
+                {
+                    yield return null;
+                    frames++;
+                    worst = Mathf.Max(worst, Time.realtimeSinceStartup - last);
+                    last = Time.realtimeSinceStartup;
+                }
+                float took = Time.realtimeSinceStartup - real;
+                if (frames < took * 20f)
+                    Info($"slow: {frames / took:F1} fps over {took:F0} s, worst frame {worst * 1000f:F0} ms; clocks: unscaledTime {Time.unscaledTime - game:F1} s, time {Time.time - scaled:F1} s");
+            }
         }
 
         // ---------------------------------------------------------------- S1

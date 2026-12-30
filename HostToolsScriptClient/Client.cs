@@ -102,6 +102,7 @@ namespace HostToolsScriptClient
                 yield return null;
             }
             StartCoroutine(WatchBanners());
+            StartCoroutine(WatchFrames());
 
             int joins = 0, refused = 0, failures = 0;
             float began = Now;
@@ -146,7 +147,7 @@ namespace HostToolsScriptClient
             float t0 = Now;
             Say($"in the host's world (join {n})");
             yield return Wait(5f);
-            yield return Shot("join-" + n);
+            StartCoroutine(ShotWorldUp("join-" + n));   // beside the run, so a slow load doesn't hold the emotes back
             bool guestIn = false, guestOut = false;
             // The emotes go round every 10 s: the game may drop one, and after a rejoin they tell the host this PC is in.
             float nextUp = t0 + 15f, downAt = float.MaxValue, askedAt = -1f, nextPicture = 0f;
@@ -183,6 +184,9 @@ namespace HostToolsScriptClient
             float w = Now;
             while (KickedText() == null && Now - w < 15f) yield return null;
             var screen = KickedText();
+            // The dialog is up during the load back; the picture waits for the menu.
+            w = Now;
+            while (screen != null && (!_menu || Loading()) && Now - w < 30f) yield return null;
             if (screen != null) yield return Shot("kicked-" + n);
             Check($"client: join {n} ends on the game's 'kicked' screen", screen != null, screen ?? "no such screen in 15 s");
             if (n == 1)
@@ -276,6 +280,37 @@ namespace HostToolsScriptClient
                 }
                 up = now;
                 yield return new WaitForSecondsRealtime(0.05f);
+            }
+        }
+
+        private static bool Loading() { var c = UnitySingleton<UILoadingCanvas>.GetRawInstance(); return c && c.IsShowingLoading(); }
+
+        // The picture of the world, once the loading screen is gone.
+        private IEnumerator ShotWorldUp(string name)
+        {
+            float t0 = Now;
+            while (Loading() && Now - t0 < 60f) yield return null;
+            yield return Wait(1f);
+            yield return Shot(name);
+        }
+
+        /// <summary>Notes every 10 s under 20 fps (as HostToolsNetTest): there the game's clock runs slower than the wall clock.</summary>
+        private IEnumerator WatchFrames()
+        {
+            while (true)
+            {
+                float real = Now, game = Time.unscaledTime, scaled = Time.time, last = real, worst = 0f;
+                int frames = 0;
+                while (Now - real < 10f)
+                {
+                    yield return null;
+                    frames++;
+                    worst = Mathf.Max(worst, Now - last);
+                    last = Now;
+                }
+                float took = Now - real;
+                if (frames < took * 20f)
+                    Say($"slow: {frames / took:F1} fps over {took:F0} s, worst frame {worst * 1000f:F0} ms; clocks: unscaledTime {Time.unscaledTime - game:F1} s, time {Time.time - scaled:F1} s");
             }
         }
 

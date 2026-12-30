@@ -25,6 +25,8 @@
   </Target>
 
   <ItemGroup>
+    <!-- The registered names, checked against what the packs read back. -->
+    <Compile Include="../HostTools/Scripting/ScriptSurface.cs" Link="ScriptSurface.cs" />
     <!-- Game Pass only: it has no direct IP, so T3 hosts a friends-only session behind WobblyScript's guard. -->
     <Compile Condition="'$(TargetFramework)' == 'net6.0'" Include="$(WobblyScriptRepo)/WobblyScriptSelfTest/Il2Cpp/FriendsOnlyHost.cs" Link="Il2Cpp/FriendsOnlyHost.cs" />
     <!-- What the two-PC run's host and its partner agree on. -->

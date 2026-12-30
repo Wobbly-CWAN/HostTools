@@ -81,7 +81,7 @@ namespace HostToolsScriptTest
 
         private IEnumerator ShotLater(string name)
         {
-            yield return Wait(1f);
+            yield return Wait(3f);   // the banner slides in; after 1 s it was still half off the screen
             yield return Shot(name);
         }
 
@@ -160,6 +160,7 @@ namespace HostToolsScriptTest
                 if (!Placed("the kick pack and the other PC's plugin agree on the message", KickPackHas(message), message)) yield break;
             if (!Placed("the raw emote watch is added", ModRpc.Guard<PlayerCharacter>("ServerEmote", SeeEmote))) yield break;
             StartCoroutine(WatchBanners());
+            StartCoroutine(WatchFrames());
 
             Info(ReadyLine + ": hosting on UDP " + SafeHost.Port + "; waiting up to " + NetWaitSeconds.Value + " s for the client");
             var t = new TwoPcState();
@@ -270,6 +271,7 @@ namespace HostToolsScriptTest
             yield return Until(() => Time.realtimeSinceStartup - t.LastKick >= AfterKick, AfterKick + 5f);
             mark = Mark();
             since = Time.realtimeSinceStartup;
+            float sinceGame = Time.unscaledTime;
             yield return Ask(Kick, "message " + t.FirstId);
             StartCoroutine(ShotLater("host-after-message"));
             if (!Acted(Kick)) { _abort = true; yield break; }
@@ -278,7 +280,7 @@ namespace HostToolsScriptTest
             // The PC leaving is watched first: it joins again soon, maybe under the same connection number.
             yield return Await(() => !Here(t.Connection), 40f, o);
             float after = Time.realtimeSinceStartup - since;
-            Bridge("the joined PC is gone, after the message and not at once", o.Ok && after >= 3f, $"{after:F1} s after the call");
+            Bridge("the joined PC is gone, after the message and not at once", o.Ok && after >= 3f, $"{after:F1} s after the call ({Time.unscaledTime - sinceGame:F1} s on the game's clock)");
             if (!o.Ok) _abort = true;
             lines = Audit(mark);
             Bridge("the audit line: kick pc by script " + Kick,
@@ -304,6 +306,7 @@ namespace HostToolsScriptTest
             yield return Until(() => Time.realtimeSinceStartup - t.LastKick >= AfterKick, AfterKick + 5f);
             var mark = Mark();
             float since = Time.realtimeSinceStartup;
+            float sinceGame = Time.unscaledTime;
             yield return Ask(Kick, "silent " + t.FirstId);
             StartCoroutine(ShotLater("host-after-silent"));
             if (!Acted(Kick)) { _abort = true; yield break; }
@@ -312,7 +315,7 @@ namespace HostToolsScriptTest
             var o = new Outcome();
             yield return Await(() => !Here(t.Connection), 30f, o);
             float after = Time.realtimeSinceStartup - since;
-            Bridge("the joined PC is gone at once", o.Ok && after < 4f, $"{after:F1} s after the call");
+            Bridge("the joined PC is gone at once", o.Ok && after < 4f, $"{after:F1} s after the call ({Time.unscaledTime - sinceGame:F1} s on the game's clock)");
             if (!o.Ok) _abort = true;
             var lines = Audit(mark);
             Bridge("the audit line: kick pc by script " + Kick, lines.Any(a => a.Action == "kick pc" && a.Actor == "script " + Kick && a.Reason == "t2 silent kick"), Lines(lines));

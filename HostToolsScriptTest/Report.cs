@@ -1,5 +1,6 @@
 // httest.report: how the test packs take their tasks and report back, without reading their log lines.
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using BepInEx;
 using WobblyScript;
@@ -23,6 +24,7 @@ namespace HostToolsScriptTest
                 log("pack " + c.Script.PackId + " says " + text.Replace("\t", " | "));
             });
             m.Function("num", c => log("NUM " + c.Args.Text(0) + "=" + c.Args.Number(1).ToString(CultureInfo.InvariantCulture)));
+            m.Function("ms", c => c.Return(ScriptValue.Of(Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency)));
             m.Function("task", c =>
             {
                 if (Tasks.TryGetValue(c.Script.PackId, out var q) && q.Count > 0) c.Return(ScriptValue.Of(q.Dequeue()));

@@ -20,10 +20,17 @@ end
 function tasks.ban()
   for _, p in ipairs(players.all()) do
     if not p.is_local then
-      say("ban", pcall(ban.ban, p, { reason = "t2 ban" }))
+      local t = report.ms()
+      local ok, a, b = pcall(ban.ban, p, { reason = "t2 ban" })
+      report.num("kick_ms ban", report.ms() - t)
+      say("ban", ok, a, b)
       break
     end
   end
+end
+
+function tasks.names()
+  for name in pairs(ban) do report.say("fn hosttools.ban." .. name) end
 end
 
 addons.register{ id = "main", start = function()

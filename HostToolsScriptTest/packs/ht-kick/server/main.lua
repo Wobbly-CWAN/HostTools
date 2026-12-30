@@ -42,20 +42,34 @@ function tasks.rate(guest, first)
   local g, f = who(guest), who(first)
   if not g then report.say("placement=no player " .. guest) return end
   if not f then report.say("placement=no player " .. first) return end
-  say("guest", kick.kick(g, { scope = "player", reason = "t2 guest kick", message = guest_message }))
+  local t = report.ms()
+  local a, b = kick.kick(g, { scope = "player", reason = "t2 guest kick", message = guest_message })
+  report.num("kick_ms rate", report.ms() - t)
+  say("guest", a, b)
   say("rate", kick.kick(f, { reason = "t2 pc kick", message = pc_message }))
 end
 
 function tasks.message(first)
   local f = who(first)
   if not f then report.say("placement=no player " .. first) return end
-  say("message", kick.kick(f, { reason = "t2 pc kick", message = pc_message }))
+  local t = report.ms()
+  local a, b = kick.kick(f, { reason = "t2 pc kick", message = pc_message })
+  report.num("kick_ms message", report.ms() - t)
+  say("message", a, b)
 end
 
 function tasks.silent(first)
   local f = who(first)
   if not f then report.say("placement=no player " .. first) return end
-  say("silent", kick.kick(f, { reason = "t2 silent kick" }))
+  local t = report.ms()
+  local a, b = kick.kick(f, { reason = "t2 silent kick" })
+  report.num("kick_ms silent", report.ms() - t)
+  say("silent", a, b)
+end
+
+-- The module's names as the game has them, against ScriptSurface.
+function tasks.names()
+  for name in pairs(kick) do report.say("fn hosttools.kick." .. name) end
 end
 
 addons.register{ id = "main", start = function()

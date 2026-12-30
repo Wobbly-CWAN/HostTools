@@ -38,6 +38,19 @@ function tasks.keys()
   say("thumbs_down", emotes.thumbs_down())
 end
 
+function tasks.names()
+  for name in pairs(info) do report.say("fn hosttools.info." .. name) end
+  for name in pairs(emotes) do report.say("fn hosttools.emotes." .. name) end
+  -- Events can't be listed from a script: each listed one must be taken, and an unknown one refused.
+  local function none() end
+  for _, name in ipairs({ "hosttools.info.kicked", "hosttools.info.banned", "hosttools.emotes.played" }) do
+    local ok, token = pcall(events.on, name, none)
+    say("event " .. name, ok)
+    if ok then events.off(token) end
+  end
+  say("event nosuch", (pcall(events.on, "hosttools.info.nosuch", none)))
+end
+
 addons.register{ id = "main", start = function()
   events.on("hosttools.emotes.played", function(p, key) report.say("played=" .. tostring(p.id) .. "|" .. tostring(key)) end)
   local function action(name)
