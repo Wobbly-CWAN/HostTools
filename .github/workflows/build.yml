@@ -21,7 +21,7 @@ jobs:
       project: HostTools/HostTools.csproj
       mod-id: HostTools
 
-  # The rules behind the script calls, without the game (HostToolsRulesTest).
+  # The rules behind the script calls and docs/script-calls.md, without the game (HostToolsRulesTest).
   rules:
     runs-on: ubuntu-latest
     permissions:
@@ -31,5 +31,7 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 6.0.x
+      - run: sha256sum -c ScriptCallsDoc.cs.sha256
+        working-directory: HostToolsRulesTest
       - run: dotnet run -c Release
         working-directory: HostToolsRulesTest

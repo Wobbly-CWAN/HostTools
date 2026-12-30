@@ -4,7 +4,7 @@ using HostTools.Scripting;
 
 namespace HostToolsRulesTest
 {
-    internal static class Program
+    internal static partial class Program
     {
         private static int _pass, _fail;
 
@@ -32,6 +32,7 @@ namespace HostToolsRulesTest
             R14PlainKey();
             R15Notice();
             R16Thumbs();
+            ScriptCallsFile();
             Console.WriteLine($"RESULT pass={_pass} fail={_fail}");
             return _fail == 0 ? 0 : 1;
         }
