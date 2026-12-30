@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-30)
 
 Needs ModdingToolkit 0.6.0. WobblyScript is optional.
 - Script calls: with WobblyScript 1.0 or a later 1.x installed, script packs get four modules, `hosttools.info`, `hosttools.emotes`, `hosttools.kick` and `hosttools.ban`. They are listed in [docs/script-calls.md](docs/script-calls.md). Neither mod needs the other.
