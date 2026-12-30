@@ -71,7 +71,7 @@ A script that keeps a player handle after they left gets a script error when it 
 
 ### What was tested
 
-On the Steam exe and PC Game Pass the four modules load and the reads work. With a second PC that had no ModdingToolkit, Host Tools or WobblyScript, over a direct IP connection: a script dropped its split-screen guest alone, kicked the PC with and without a message, banned it, and unban let it back in. The host's banner, the audit lines, the events, the kick rate, and emotes from the other PC (thumbs up and down) all worked. A script's kick or ban of the host's own players was refused.
+On the Steam exe and PC Game Pass the four modules load and the reads work. With a second PC that had no ModdingToolkit, Host Tools or WobblyScript, over a direct IP connection: a script dropped its split-screen guest alone, kicked the PC with and without a message, banned it, and unban let it back in. The host's banner, the audit lines, the events, the kick rate, and emotes from the other PC (thumbs up and down) all worked. A script's kick or ban of the host's own players was refused. Without WobblyScript, Host Tools loads as before (checked on the Steam and Crossplay exes).
 
 Not tried in a game yet:
 - A joined player's command being refused for lack of the right to kick or ban.
