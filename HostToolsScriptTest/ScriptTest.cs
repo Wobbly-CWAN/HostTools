@@ -87,6 +87,8 @@ namespace HostToolsScriptTest
             Check("hosting can be kept to this PC (SafeHost)", _installError == null, _installError ?? "");
             if (_registerProblem != null || _installError != null || !Setup()) { Finish(); yield break; }
 
+            // Prepare refuses while the game is still loading behind the menu.
+            yield return Until(() => KitProbe.DirectIp("settled") == "", 180f, o);
             var why = SafeHost.Prepare();
             Check("direct IP on this PC only is ready", why == null, why ?? "");
             if (why != null) { Finish(); yield break; }
