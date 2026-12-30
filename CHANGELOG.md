@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+Needs ModdingToolkit 0.6.0. WobblyScript is optional.
+- Script calls: with WobblyScript 1.0 or a later 1.x installed, script packs get four modules, `hosttools.info`, `hosttools.emotes`, `hosttools.kick` and `hosttools.ban`. They are listed in [docs/script-calls.md](docs/script-calls.md). Neither mod needs the other.
+- Kick and ban by a script need the host's permission for that pack, never touch the host's PC or staff, are limited per pack, write an audit line and show the host a banner.
+- A script can see which emote a player used, also a player without mods.
+- `Api.PlayerKicked` now also fires for a kick another mod makes through `ModPlayer.Disconnect`.
+
 ## 0.2.0 (2026-12-27)
 
 Needs ModdingToolkit 0.6.0. Game 1.2: the Steam exe, the Crossplay exe and PC Game Pass.

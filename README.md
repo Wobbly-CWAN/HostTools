@@ -48,6 +48,44 @@ Kick is the host's choice of scope. For a split-screen guest on another PC, **ki
 - **Time and weather locks:** hold the hour or the weather, also when everyone sleeps.
 - **Cheats allowed** (on by default): off, and only the host's first player can turn cheats on or use cheat commands.
 
+## Script calls
+
+With [WobblyScript](https://github.com/Wobbly-CWAN/WobblyScript) (1.0 or a later 1.x) installed too, its Lua script packs can use Host Tools: read who is here, see which emote a player used, and, if you allow it, kick and ban. Neither mod needs the other. Without WobblyScript there are no script calls and everything else works as before. Every call is listed in [docs/script-calls.md](docs/script-calls.md).
+
+**Your permission.** A pack that wants to kick or ban is asked about when you host, separately for each:
+- "Allow <pack>: Kick joined players (they can come back)"
+- "Allow <pack>: Ban joined players (until you unban them)"
+
+The pack doesn't load without your yes. The answer is remembered on your PC, an updated pack included, and you can take it back.
+
+**What a script can and can't do.**
+- It can never kick or ban anyone on your PC, or staff. It can't reach your files or run anything on your PC.
+- It can't unban, ban someone who isn't there, read platform IDs, or change the cap, cheats, money or your settings.
+- A joined player's command can't make it kick or ban unless that player has the right themselves.
+- Each pack is limited to 1 kick in 10 seconds and 6 in 10 minutes, and 1 ban in 30 seconds and 3 in 10 minutes. That slows a faulty pack but doesn't stop it: a game of a few joined PCs can still be emptied in under a minute. The banner tells you, and unticking the permission stops it.
+- Each time, you see a banner, "<pack name> kicked <name>: <reason>", and the audit log has a line with `script <pack id>` as who (with `for <player name>` when a player's command started it). A refusal for going too fast writes a `refused` line, one a minute at most.
+
+A kick with a message disconnects about 4 seconds after the message shows. On a host PC that is stalling badly it takes longer; kick without a message to remove someone at once.
+
+A script that keeps a player handle after they left gets a script error when it uses it. `Ban` from the Server window or console on an ID that is already banned disconnects them again without an audit line; a script's ban answers `already_banned` and does nothing.
+
+### What was tested
+
+On the Steam exe and PC Game Pass the four modules load and the reads work. With a second PC that had no ModdingToolkit, Host Tools or WobblyScript, over a direct IP connection: a script dropped its split-screen guest alone, kicked the PC with and without a message, banned it, and unban let it back in. The host's banner, the audit lines, the events, the kick rate, and emotes from the other PC (thumbs up and down) all worked. A script's kick or ban of the host's own players was refused.
+
+Not tried in a game yet:
+- A joined player's command being refused for lack of the right to kick or ban.
+- A vote kick pack (none is written yet).
+- A PC with no mod loader at all (the second PC had BepInEx and one test plugin).
+- Crossplay and Steam lobby joins: banning or reading the platform of a Steam or Epic ID, emotes from another PC over those connections, and the PC number after a rejoin where the connection has no stable ID.
+- A PC Game Pass host with a player on another PC: script kick, ban and emotes, and the refusal to drop one guest.
+- A script ban with a message.
+- The names in the host's banner when a PC is kicked while its guest is still in.
+- The ban rate's refusal, and the most kicks or bans in 10 minutes.
+- `hosttools.info.kicked` for a kick another mod made.
+- More than one joined PC, and two packs acting at once.
+- The 4 seconds between message and disconnect for a script's kick on a host running at normal speed (the test host's was slow and took 13 to 18 seconds).
+
 ## Console
 
 Open the console with F6. Host Tools' commands run on the host, in a custom game. Quoted text stays whole, commas included. A word `p1` to `p4` or `confirm` at the very end of a line picks a local player or confirms, so quote a message that ends in one of those.
@@ -105,13 +143,17 @@ The game can crash if the host loses its connection to Epic while hosting online
 
 ## For other mods
 
-`HostTools.Api` (`ApiVersion` 1): `Kick` (whole PC, or with a `KickScope`), `Ban` (a player, or a platform and ID), `Unban`, `IsBanned`, `Audit`, `ReadAudit`, and the events `PlayerKicked` and `PlayerBanned`. Platforms are `"Steam"`, `"Epic"` and `"DirectIp"`. Main thread only; nothing throws. Depend on it with `[BepInDependency("cwan.hosttools")]` and check `ApiVersion`.
+Lua script packs use the [script calls](docs/script-calls.md). C# mods use `HostTools.Api` (`ApiVersion` 1): `Kick` (whole PC, or with a `KickScope`), `Ban` (a player, or a platform and ID), `Unban`, `IsBanned`, `Audit`, `ReadAudit`, and the events `PlayerKicked` (also for a kick another mod makes through `ModPlayer.Disconnect`) and `PlayerBanned`. Platforms are `"Steam"`, `"Epic"` and `"DirectIp"`. Main thread only; nothing throws. Depend on it with `[BepInDependency("cwan.hosttools")]` and check `ApiVersion`.
 
 ## Building
 
 `dotnet build HostTools/HostTools.csproj -c Release` builds both editions with WobblyCWAN.Sdk: `net472` for Steam and `net6.0` for PC Game Pass. Game types come from the `WobblyLife.GameLibs` and `WobblyLife.Interop` packages; `-p:WobblyLifeDir="<game folder>"` builds the Steam edition against a local install. Edition-specific code lives in `HostTools/Mono/` and `HostTools/Il2Cpp/`.
 
 The toolkit version is `ToolkitVersion` in the csproj (now `0.6.0`, from nuget.org). A dev toolkit: `-p:ToolkitPackageVersion=<version> -p:RestoreConfigFile=<repo>/NuGet.dev.Config`, with the feed linked first (`ln -s <folder with WobblyCWAN.ModdingToolkit.<version>.nupkg> local-feed`).
+
+## Script call tests
+
+`HostToolsRulesTest/` runs without the game (`dotnet run -c Release` in that folder, also in CI): the rules behind the script calls, and `docs/script-calls.md` against the registered names (`HostTools/Scripting/ScriptSurface.cs`). `HostToolsScriptTest/` runs them in the game with WobblyScript and test packs.
 
 ## Self-test
 
