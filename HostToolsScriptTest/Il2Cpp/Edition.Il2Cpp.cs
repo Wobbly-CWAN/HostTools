@@ -31,3 +31,12 @@ namespace HostToolsScriptTest
         }
     }
 }
+
+// WobblyScript's FriendsOnlyHost.cs, linked into this test, calls this one helper of its own self-test by name.
+namespace WobblyScriptSelfTest
+{
+    internal static class Edition
+    {
+        internal static System.Collections.Generic.IEnumerable<T> Seq<T>(Il2CppSystem.Collections.Generic.List<T> l) => HostToolsScriptTest.Edition.Seq(l);
+    }
+}

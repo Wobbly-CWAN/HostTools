@@ -1,14 +1,18 @@
-// HostToolsScriptTest: in-game test of Host Tools' script calls, with WobblyScript and test packs, on one PC. Never released.
+// HostToolsScriptTest: in-game test of Host Tools' script calls, with WobblyScript and test packs. Never released.
 // It writes its packs into CWAN/scripts/, approves their permissions in WobblyScript's config, hosts from the Custom Game
-// window over direct IP on this PC only (SafeHost: no lobby), adds a split-screen player, and has the packs call the four
-// modules. Only the host's own players are ever in the game, so no kick or ban can succeed: the two-PC run does that.
-// Everything it changes is put back.
+// window and has the packs call the four modules. Everything it changes is put back. Three runs:
+//   one PC, Steam (T1): direct IP on this PC only (SafeHost: no lobby), a split-screen player. Only the host's own players
+//     are ever in the game, so no kick or ban can succeed.
+//   two PCs, Steam (T2, NetRole = host): direct IP on one LAN address, another PC without mods joins (TwoPc.cs).
+//   one PC, Game Pass (T3): the same checks as T1 in a friends-only Epic session (WobblyScript's FriendsOnlyHost: Game Pass
+//     has no direct IP).
 using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Reflection;
 using System.Text;
 using BepInEx;
@@ -20,9 +24,7 @@ using ModdingToolkit;
 using ModdingToolkit.Testing;
 using UnityEngine;
 using UnityEngine.UI;
-#if !NET6_0_OR_GREATER
 using WobblyScriptSelfTest;
-#endif
 
 namespace HostToolsScriptTest
 {
@@ -30,7 +32,7 @@ namespace HostToolsScriptTest
     [BepInDependency("cwan.moddingtoolkit")]
     [BepInDependency(HostToolsGuid)]
     [BepInDependency(WobblyScriptGuid)]
-    public class ScriptTest : SelfTestPlugin
+    public partial class ScriptTest : SelfTestPlugin
     {
         public const string Guid = "cwan.hosttools.scripttest";
         private const string HostToolsGuid = "cwan.hosttools", WobblyScriptGuid = "cwan.wobblyscript";
@@ -50,19 +52,23 @@ namespace HostToolsScriptTest
         private readonly List<Action> _undo = new List<Action>();
         private readonly string _testId = "203.0.113." + UnityEngine.Random.Range(1, 254);   // TEST-NET-3: never a real player
         private string _registerProblem;
-#if !NET6_0_OR_GREATER
         private string _installError;
-#endif
 
         protected override IEnumerator WorldChecks() { yield break; }   // Run does everything: hosting is part of the test
 
         private void Awake()
         {
-#if !NET6_0_OR_GREATER
-            // From now on this process can't make a Steam lobby or open a socket to the network.
-            try { SafeHost.Install(); }
-            catch (Exception e) { _installError = e.GetType().Name + ": " + e.Message; }
+            // From now on this process can't host anything open: on Steam no lobby and no socket to the network, on Game
+            // Pass no session that isn't friends only.
+            try
+            {
+#if NET6_0_OR_GREATER
+                FriendsOnlyHost.Install();
+#else
+                SafeHost.Install();
 #endif
+            }
+            catch (Exception e) { _installError = e.GetType().Name + ": " + e.Message; }
             _registerProblem = Report.Register(this, Info);
         }
 
@@ -76,30 +82,47 @@ namespace HostToolsScriptTest
             });
             yield return Wait(3f);
             yield return CloseEarlyAccessNotice();
-#if NET6_0_OR_GREATER
-            Check("this run hosts on the Steam exe only; hosting on Game Pass isn't written yet", false);
-            Finish();
-#else
             var o = new Outcome();
+            var signIn = new Outcome();
+            yield return WaitForSignIn(signIn);
+            if (!signIn.Ok) { Finish(); yield break; }
             yield return Until(() => SaveGameManager.Instance != null && SaveGameManager.Instance.GetSaveInfoData() != null, 60f, o);
             if (!o.Ok) { Check("the save list loads", false, "60 s"); Finish(); yield break; }
             Check("httest.report registered", _registerProblem == null, _registerProblem ?? "");
-            Check("hosting can be kept to this PC (SafeHost)", _installError == null, _installError ?? "");
+            Check("hosting can be kept closed to others", _installError == null, _installError ?? "");
+            bool two = IsNetHost;
+#if NET6_0_OR_GREATER
+            if (two) { Check("[test placement] the two-PC run hosts on the Steam exe", false); Finish(); yield break; }
+#else
+            if (two)
+            {
+                // The address itself stays out of the log.
+                bool address = IPAddress.TryParse(NetHostIp.Value.Trim(), out var lan) && !IPAddress.IsLoopback(lan) && !lan.Equals(IPAddress.Any);
+                Check("[test placement] [SelfTest] NetHostIp is one address of this PC", address);
+                if (!address) { Finish(); yield break; }
+                SafeHost.Lan = lan;
+                SafeHost.Guests = 1;
+                if (File.Exists(StopFile)) File.Delete(StopFile);
+            }
+#endif
             if (_registerProblem != null || _installError != null || !Setup()) { Finish(); yield break; }
 
+#if !NET6_0_OR_GREATER
             // Prepare refuses while the game is still loading behind the menu.
             yield return Until(() => KitProbe.DirectIp("settled") == "", 180f, o);
-            var why = SafeHost.Prepare();
-            Check("direct IP on this PC only is ready", why == null, why ?? "");
+#endif
+            var why = PrepareGuard();
+            Check("hosting is closed to others before it starts", why == null, why ?? "");
             if (why != null) { Finish(); yield break; }
+            StartCoroutine(Tripwire());
             int slot = SaveSlot.Value;
             var started = new Outcome();
             yield return Guard("the Custom Game window", CustomGameWindow(slot, started));
             if (!started.Ok) { Finish(); yield break; }
             yield return Until(() => IslandLoaded && LocalPc(0) != null && LocalPc(0).GetPlayerCharacter() != null, 240f, o);
             var hn = HawkNetworkManager.DefaultInstance;
-            why = SafeHost.Problem();
-            Check("hosts over direct IP and the island loads", o.Ok && why == null && hn != null && hn.IsServer() && !hn.IsOffline(),
+            why = GuardProblem();
+            Check("hosts and the island loads", o.Ok && why == null && hn != null && hn.IsServer() && !hn.IsOffline(),
                 $"{o.Seconds:F0} s; {why}; server {hn?.IsServer()}; offline {hn?.IsOffline()}");
             if (!o.Ok || why != null || hn == null || hn.IsOffline()) { Leave(); yield break; }
             yield return Until(() => DocksLoaded, 30f);
@@ -110,6 +133,16 @@ namespace HostToolsScriptTest
                 $"CustomSession.Active {CustomActive()}; IsCustomSession {ModHostSetup.IsCustomSession}");
             if (!o.Ok) { Leave(); yield break; }
 
+#if !NET6_0_OR_GREATER
+            if (two)
+            {
+                yield return TwoPc();
+                why = GuardProblem();
+                Check("nobody but the other PC could be in the game, to the end", why == null, why ?? "");
+                Leave();
+                yield break;
+            }
+#endif
             var joined = new Outcome();
             yield return JoinLocalPlayer(joined);
             Check("a second local player joins", joined.Ok && Net.LocalPlayers.Count == 2, Net.LocalPlayers.Count.ToString());
@@ -126,18 +159,66 @@ namespace HostToolsScriptTest
             Skip("S6 the rate limit", "needs a joined player: HostToolsRulesTest offline, and the two-PC run");
             Skip("S7 Vote Kick", "the pack isn't written yet");
 
-            why = SafeHost.Problem();
+            why = GuardProblem();
             Check("nobody else could be in the game, to the end", why == null, why ?? "");
             Leave();
-#endif
         }
 
-#if !NET6_0_OR_GREATER
         private void Leave()
         {
             _done = true;
-            SafeHost.Leave();
+#if !NET6_0_OR_GREATER
+            _abort = true;   // no step of the two-PC run goes on without the game
+#endif
+            LeaveGame();
             Finish();
+        }
+
+        private static string PrepareGuard()
+        {
+#if NET6_0_OR_GREATER
+            return FriendsOnlyHost.Prepare();
+#else
+            return SafeHost.Prepare();
+#endif
+        }
+
+        private static string GuardProblem()
+        {
+#if NET6_0_OR_GREATER
+            return FriendsOnlyHost.Problem();
+#else
+            return SafeHost.Problem();
+#endif
+        }
+
+        private static void LeaveGame()
+        {
+#if NET6_0_OR_GREATER
+            FriendsOnlyHost.Leave();
+#else
+            SafeHost.Leave();
+#endif
+        }
+
+        // The first sign that somebody else could get in ends the run. A connection too many has to last 5 s: a PC that joins
+        // again can be counted twice for a moment.
+        private IEnumerator Tripwire()
+        {
+            float since = -1f;
+            while (!_done)
+            {
+                var why = GuardProblem();
+                if (why == null || !why.Contains("other connection")) since = -1f;
+                else if (since < 0f) since = Time.realtimeSinceStartup;
+                if (why != null && (since < 0f || Time.realtimeSinceStartup - since > 5f))
+                {
+                    Check("SAFE nobody else can be in the game", false, why);
+                    Leave();
+                    yield break;
+                }
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
         }
 
         private static bool CustomActive() =>
@@ -159,8 +240,12 @@ namespace HostToolsScriptTest
             Check("the window asks to allow each pack its permission, in the new words", all.Contains("Allow HT kick: " + KickLabel), all);
             Check("the window asks to allow the ban pack its permission", all.Contains("Allow HT ban: " + BanLabel), all);
             yield return Shot("custom-game-window");
-            var why = SafeHost.Problem();
-            Check("still this PC only before Start", why == null, why ?? "");
+#if NET6_0_OR_GREATER
+            var why = FriendsOnlyHost.Close() ?? GuardProblem();
+#else
+            var why = GuardProblem();
+#endif
+            Check("still closed to others before Start", why == null, why ?? "");
             if (why != null) yield break;
 
             KitProbe.Press(null, "Start");
@@ -183,7 +268,6 @@ namespace HostToolsScriptTest
             chooser.OnPressed(Math.Max(0, character));
             started.Ok = true;
         }
-#endif
 
         // ---------------------------------------------------------------- setup
 
@@ -288,6 +372,10 @@ namespace HostToolsScriptTest
                 catch (Exception e) { Info("couldn't put something back: " + e.Message); }
             }
             try { if (_undo.Count > 0) ReloadBans(); } catch (Exception) { }
+#if NET6_0_OR_GREATER
+            try { FriendsOnlyHost.Restore(); }
+            catch (Exception e) { Info("couldn't put the friends-only option back: " + e.Message); }
+#endif
         }
 
         // ---------------------------------------------------------------- helpers

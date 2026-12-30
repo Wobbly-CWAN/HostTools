@@ -3,9 +3,19 @@ local kick = use("hosttools.kick", 1)
 
 local function say(key, a, b, c) report.say(key .. "=" .. tostring(a) .. "|" .. tostring(b) .. "|" .. tostring(c)) end
 
+-- The two-PC run's messages: HostToolsScriptClient/Shared.cs has the same two.
+local guest_message = "HT test: your guest has to leave"
+local pc_message = "HT test: you have to leave"
+
+local function who(id)
+  for _, p in ipairs(players.all()) do
+    if tostring(p.id) == id then return p end
+  end
+end
+
 local tasks = {}
 
--- Only ever the host's own players: every kick here must be refused.
+-- T1: only the host's own players are here, so every kick here must be refused.
 function tasks.refuse()
   for _, p in ipairs(players.all()) do
     local id = tostring(p.id)
@@ -24,11 +34,29 @@ function tasks.probe()
   say("probe", pcall(kick.can, players.all()[1]))
 end
 
+-- T2: the joined PC's guest alone, then at once its first player, which the rate has to refuse.
+function tasks.rate(guest, first)
+  local g, f = who(guest), who(first)
+  say("guest", kick.kick(g, { scope = "player", reason = "t2 guest kick", message = guest_message }))
+  say("rate", kick.kick(f, { reason = "t2 pc kick", message = pc_message }))
+end
+
+function tasks.message(first)
+  say("message", kick.kick(who(first), { reason = "t2 pc kick", message = pc_message }))
+end
+
+function tasks.silent(first)
+  say("silent", kick.kick(who(first), { reason = "t2 silent kick" }))
+end
+
 addons.register{ id = "main", start = function()
   timer.every(0.25, function()
     local t = report.task()
-    if not t or not tasks[t] then return end
-    local ok, err = pcall(tasks[t])
+    if not t then return end
+    -- "name", or "name id", or "name id id".
+    local name, a, b = string.match(t, "^(%S+)%s*(%S*)%s*(%S*)$")
+    if not tasks[name] then return end
+    local ok, err = pcall(tasks[name], a, b)
     if not ok then report.say("error=" .. tostring(err)) end
     report.say("done=" .. t)
   end)
