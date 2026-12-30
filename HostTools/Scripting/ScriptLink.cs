@@ -38,6 +38,11 @@ namespace HostTools.Scripting
                     HostToolsPlugin.L.LogWarning($"Host Tools' script calls need WobblyScript {Oldest} or later; {version} is installed.");
                     return;
                 }
+                if (version.Major > Oldest.Major)
+                {
+                    HostToolsPlugin.L.LogWarning($"Host Tools' script calls were written for WobblyScript {Oldest.Major}.x; {version} is installed: no script calls.");
+                    return;
+                }
                 Register(plugin);
             }
             catch (Exception e)
