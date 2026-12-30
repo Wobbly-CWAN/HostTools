@@ -4,7 +4,7 @@ What Host Tools offers to [WobblyScript](https://github.com/Wobbly-CWAN/WobblySc
 
 A pack lists each module it uses under `uses` in its manifest and gets it with `use(name, 1)`. Call every function with `.`, not `:`. A call marked `host` changes nothing that anyone sees. An argument of the wrong type, a text over its limit, and a handle of a player who has left are script errors, as with WobblyScript's own calls: wrap the call in `pcall` when the player may have gone.
 
-An entry that says "read from code" describes something no game run has shown yet.
+Where an entry says "read from code", no game run has shown that part yet. The same holds for the failure words other than `host` and `rate`, and for `info.platform` answering `Steam` or `Epic`: those are checked offline or read from code.
 
 ## hosttools.info 1
 
@@ -78,7 +78,7 @@ Players without mods: see nothing; can't call it.
 
 Gives a small number for the player's PC, the same for everyone on it, and whether it is stable.
 
-The host's PC is 0. When stable is true the number comes from the PC's platform ID and is the same after a rejoin, until the host ends the game. When it is false there was no ID and the number comes from the connection. No platform ID ever reaches a script.
+The host's PC is 0. When stable is true the number comes from the PC's platform ID and is the same after a rejoin, until the host ends the game. When it is false there was no ID and the number comes from the connection. No platform ID ever reaches a script. Over a direct IP connection the ID is the PC's IP address, so two PCs that join from the same address (behind one router) get the same number. `same_pc` tells who really shares a PC.
 
 Outside a custom game it answers nil and why: `not_host`, `not_custom_game`. A player Host Tools doesn't list gives nil, `no_player`. In that case the second value is the word.
 
@@ -168,7 +168,7 @@ A player or a whole PC was kicked.
 
 It comes for Host Tools' own kicks (Server window, console, scripts, other mods through `Api.Kick`) and for a kick another mod makes directly. The disconnect that follows a ban raises only `hosttools.info.banned`. The event for another mod's kick is read from code.
 
-`name` is the player who was named, also when their whole PC leaves. `by` is who did it as the audit log writes it: a host player's name, `script <pack id>`, `script <pack id> for <player name>`, or a mod's name. `reason` may be an empty string; for another mod's direct kick it is the message that mod showed. `scope` is `player` for a split-screen guest who left alone, `pc` for a whole PC. `pc` is the number `info.pc` gives.
+`name` is the player who was named, also when their whole PC leaves. `by` is who did it, as the audit log writes it: `<player name> (console)` for a console command, the player's name or `host` for the Server window, `script <pack id>`, `script <pack id> for <player name>`, the name a mod gave (or `another mod`), or `<mod name> (mod)` for a kick a mod made directly. Treat it as text to show, not to compare. `reason` may be an empty string; for another mod's direct kick it is the message that mod showed. `scope` is `player` for a split-screen guest who left alone, `pc` for a whole PC. `pc` is the number `info.pc` gives.
 
 `name` is text, not a player handle: the player may be gone when your handler runs.
 
@@ -222,7 +222,7 @@ Players without mods: see nothing; can't call it.
 
 A player used the emote wheel.
 
-Only in custom games, and only for keys the game knows. At most 4 a second for each player; the rest are dropped. An emote the host's game plays on a joined player's character doesn't count. If Host Tools can't watch emotes on a game version it logs a warning and the event never comes.
+Only in custom games, and only for keys the game knows. While Host Tools can't read the game's list, any short plain text a PC sends as its emote gets through. At most 4 a second for each player; the rest are dropped. An emote the host's game plays on a joined player's character doesn't count. If Host Tools can't watch emotes on a game version it logs a warning and the event never comes.
 
 A joined player's emote has been seen arriving over a direct IP connection only. Over Steam, Crossplay or with a PC Game Pass host it is read from code.
 
