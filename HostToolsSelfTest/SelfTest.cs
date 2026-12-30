@@ -485,15 +485,15 @@ namespace HostToolsSelfTest
                 format?.Invoke(null, new object[] { name, kind, pc, command, words, targets, result, reason, outcome }) as string[];
             string Shown(string[] f) => f == null ? "CommandAudit.Format not found" : string.Join(" / ", f);
 
-            var typed = Line("Tibi", 0, "", "kick", new[] { "2", "tpc reason", "--say", "tpc bye" }, "Anna DirectIp:1.2.3.4", ModCommandResult.Ran, null, null);
-            Check("audit format: a typed kick", typed != null && typed.SequenceEqual(new[] { "Tibi (console)", "cmd kick", "Anna DirectIp:1.2.3.4", "Ran | kick 2 \"tpc reason\" --say \"tpc bye\"" }), Shown(typed));
+            var typed = Line("Mira", 0, "", "kick", new[] { "2", "tpc reason", "--say", "tpc bye" }, "Anna DirectIp:1.2.3.4", ModCommandResult.Ran, null, null);
+            Check("audit format: a typed kick", typed != null && typed.SequenceEqual(new[] { "Mira (console)", "cmd kick", "Anna DirectIp:1.2.3.4", "Ran | kick 2 \"tpc reason\" --say \"tpc bye\"" }), Shown(typed));
             var refused = Line("Anna", 1, "DirectIp:1.2.3.4", "players", new string[0], "", ModCommandResult.Refused, "Only staff can do that on this server.", null);
             Check("audit format: a forwarded line refused", refused != null && refused[0] == "Anna (console, from DirectIp:1.2.3.4)"
                 && refused[3] == "Refused: Only staff can do that on this server. | players", Shown(refused));
             var reported = Line("Anna", 2, "DirectIp:1.2.3.4", "money", new[] { "-1" }, "", ModCommandResult.Ran, "Anna: 1,200 -> 1,199", null);
             Check("audit format: a line a client reports", reported != null && reported[0] == "Anna (reported by DirectIp:1.2.3.4)"
                 && reported[3] == "Reported: Anna: 1,200 -> 1,199 | money -1", Shown(reported));
-            var gift = Line("Tibi", 0, "", "money", new[] { "Anna", "+500" }, "Anna DirectIp:1.2.3.4", ModCommandResult.Ran, null, "Accepted: 1,200 -> 1,700");
+            var gift = Line("Mira", 0, "", "money", new[] { "Anna", "+500" }, "Anna DirectIp:1.2.3.4", ModCommandResult.Ran, null, "Accepted: 1,200 -> 1,700");
             Check("audit format: a money outcome", gift != null && gift[3] == "Accepted: 1,200 -> 1,700 | money Anna +500", Shown(gift));
         }
 

@@ -63,7 +63,7 @@ namespace HostTools
             return groups;
         }
 
-        /// <summary>"DirectIp:10.0.0.5 [host's PC], 4 players": the PC's platform and ID, whose it is, how many.</summary>
+        /// <summary>"DirectIp:192.0.2.5 [host's PC], 4 players": the PC's platform and ID, whose it is, how many.</summary>
         internal static string Header(List<PlayerEntry> group) =>
             $"{(group[0].Id.Known ? group[0].Id.ToString() : "no platform ID")}{(group[0].OnHostMachine ? " [host's PC]" : "")}, {group.Count} player{(group.Count == 1 ? "" : "s")}";
 

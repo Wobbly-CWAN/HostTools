@@ -802,7 +802,7 @@ namespace HostToolsNetTest
         }
 
         // Commands.Players groups by PC:
-        //   "  PC 2: DirectIp:10.0.0.5, 4 players"  /  "  PC 1: no platform ID [host's PC], 1 player"
+        //   "  PC 2: DirectIp:192.0.2.5, 4 players"  /  "  PC 1: no platform ID [host's PC], 1 player"
         //   "    3. Developer_1  [guest 2]"
         private static readonly Regex PcLine = new Regex(@"^\s*PC\s+\d+:\s(.*?)(\s\[host's PC\])?,\s(\d+)\splayers?\s*$");
         private static readonly Regex RowLine = new Regex(@"^\s+(\d+)\.\s(.*?)((?:\s\s\[[^\]]*\])*)\s*$");
