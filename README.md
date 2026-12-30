@@ -4,18 +4,35 @@ Bigger online games for Wobbly Life, and tools for the host to run them. Only th
 
 Needs [ModdingToolkit](https://github.com/Wobbly-CWAN/ModdingToolkit) 0.6.0 or later. Game 1.2: the Steam exe, the Crossplay exe and PC Game Pass.
 
+<a href="screenshots/01-host-tools.jpg"><img src="screenshots/01-host-tools.jpg" width="100%" alt="Four players in a snowy street, with the Server window's Settings and Bans tabs, under the words Up to 16 players"></a>
+
+*Up to 16 players, with the Server window to run the game.*
+
+## Screenshots
+
+<table>
+<tr>
+<td width="50%"><a href="screenshots/02-custom-game.jpg"><img src="screenshots/02-custom-game.jpg" alt="The Custom Multiplayer Game window with Host Tools' max players, lobby name and friends only"></a><br>Set up a custom game.</td>
+<td width="50%"><a href="screenshots/03-bans.jpg"><img src="screenshots/03-bans.jpg" alt="The Bans tab of the Server window, listing three banned players"></a><br>The ban list. Pick a name to unban.</td>
+</tr>
+<tr>
+<td width="50%"><a href="screenshots/04-world-locks.jpg"><img src="screenshots/04-world-locks.jpg" alt="The World tab of the Server window, with the time locked at 21:00 and the weather at Clear"></a><br>Lock the time and the weather.</td>
+<td width="50%"><a href="screenshots/05-announcement.jpg"><img src="screenshots/05-announcement.jpg" alt="Four-way split-screen at night, with an announcement banner about hide and seek"></a><br>An announcement shows as a banner.</td>
+</tr>
+</table>
+
 ## Custom games only
 
 Everything here applies only in a **custom game**: an online game started from the toolkit's "Custom Multiplayer Game" window. The game's own **Host** button stays vanilla, with its cap of 4 and none of these rules, so there's always a plain fallback and it's clear which kind of game is running.
 
 ## Starting a custom game
 
-On the main menu, open **World** and press **Custom Game** (next to Host). Host Tools' section has:
-- **Max players:** 2 to 16, split-screen players included. Players without mods can join.
+On the main menu, open **World** and press **Custom Game** (under Host Online's options). Host Tools' section has:
+- **Max players:** 2 to 16, split-screen players included. Players without mods can join: tested with PCs on Crossplay and Game Pass. Consoles are not tested with a Crossplay host.
 - **Lobby name:** the name in the game's server browser (empty: your name, as the game does).
 - **Friends only:** the game's own option. On Crossplay and PC Game Pass, Friends only hides the lobby from the server list. Someone who has the invite code can still join.
 
-Players without mods can join, but some mods need everyone: walls past 2000 m need every player to have Playable Area Expansion (one player without it sets the edge back to 2000 m for all).
+Some mods do need everyone: walls past 2000 m need every player to have Playable Area Expansion (one player without it sets the edge back to 2000 m for all).
 
 Press **Start**, pick a save slot and a character as with Host, and the game is hosted with these settings.
 
