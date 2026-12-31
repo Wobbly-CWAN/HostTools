@@ -32,7 +32,7 @@ The permissions are `hosttools.kick`, "Kick joined players (they can come back)"
 
 Read a value such as `hosttools.max_players` without brackets, and call a function with `.`, not `:`. A call marked `host` changes nothing that anyone sees. An argument of the wrong type, a text over its limit, and a handle of a player who has left are script errors, as with WobblyScript's own calls: check `player.is_valid` when the player may have gone.
 
-The game runs behind this page were made with Host Tools 0.3.0 and WobblyScript 1.0, where these calls had other names. Host Tools 0.4.0's calls haven't run in a game yet. Where an entry says "read from code", no run has shown that part with 0.3.0 either. The same holds for the answer `not allowed`, for the reasons other than `host` and `too soon`, and for `hosttools.platform` answering `Steam` or `Epic`.
+The game runs behind this page were made with Host Tools 0.3.0 and WobblyScript 1.0, where these calls had other names. Host Tools 0.4.0's calls haven't run in a game yet. Where an entry says "read from code", no run has shown that part with 0.3.0 either. The same holds for the answer `not allowed`, for the reasons other than `the host` and `too soon`, and for `hosttools.platform` answering `Steam` or `Epic`.
 
 ## hosttools 1
 
@@ -139,7 +139,7 @@ Kicks a player or their whole PC: true and what left, or false and why.
 
 `message` shows on that PC only, and the disconnect follows about 4 seconds later; on a host PC that is stalling badly it takes longer. Without a message, or with one of only spaces, the kick is at once. `reason` goes to the audit log and the events, not to the kicked player. Both take at most 200 characters; tabs and line breaks become spaces.
 
-Why, when false: `not allowed` (no permission from the host), `not the host`, `not a custom game`, `player left`, `host` (the player, or someone who would leave with them, is on the host's PC), `staff` (today that is the host's PC, so `host` answers first), `leaving` (already on the way out), `too soon`, `unavailable` (a PC Game Pass host can't drop one split-screen guest yet; read from code) or `failed`.
+Why, when false: `not allowed` (no permission from the host), `not the host`, `not a custom game`, `player left`, `the host` (the player, or someone who would leave with them, is on the host's PC), `a staff member` (today that is the host's PC, so `the host` answers first), `already leaving`, `too soon`, `not available right now` (a PC Game Pass host can't drop one split-screen guest yet; read from code) or `the game didn't do it`.
 
 A script never kicks a player on the host's PC, or staff. When a player's command started the chain, that player needs the right to kick as well, or the call raises `not allowed` (the host's own command passes; read from code for a joined player's).
 
@@ -154,7 +154,7 @@ Players without mods: see the message as the game's banner if you gave one, then
 
 Says whether a kick would go through now, without doing it.
 
-Gives true and `player` or `pc`, or false and the reason `hosttools.kick` would give, `too soon` included. It counts nothing. It doesn't ask whether the player who typed a command may kick, so a pack can check before it starts a vote. On a PC Game Pass host it says true for a lone split-screen guest, and `hosttools.kick` then answers `unavailable`.
+Gives true and `player` or `pc`, or false and the reason `hosttools.kick` would give, `too soon` included. It counts nothing. It doesn't ask whether the player who typed a command may kick, so a pack can check before it starts a vote. On a PC Game Pass host it says true for a lone split-screen guest, and `hosttools.kick` then answers `not available right now`.
 
 Its refusals for the host's players have run in a game; the true answer is read from code.
 
@@ -171,7 +171,7 @@ The ban is on the PC's platform ID, takes everyone playing on that PC, and stays
 
 `message` and `reason` work as in `hosttools.kick`. A ban with a message is read from code.
 
-Why, when false: `not allowed` (no permission from the host), `not the host`, `not a custom game`, `player left`, `host` (the player, or someone who would leave with them, is on the host's PC), `staff` (today that is the host's PC, so `host` answers first), `leaving` (already on the way out), `no platform id`, `already banned`, `too soon` or `failed`.
+Why, when false: `not allowed` (no permission from the host), `not the host`, `not a custom game`, `player left`, `the host` (the player, or someone who would leave with them, is on the host's PC), `a staff member` (today that is the host's PC, so `the host` answers first), `already leaving`, `no platform id`, `already banned`, `too soon` or `the game didn't do it`.
 
 A script never bans a player on the host's PC, or staff. When a player's command started the chain, that player needs the right to ban as well, or the call raises `not allowed` (read from code for a joined player's command).
 
@@ -250,4 +250,4 @@ A pack written for 0.3.0 needs these changes, besides `"wobblyscript": "1.2"`, `
 | `info.leaving(p)` | gone: `hosttools.can_kick(p)` answers it |
 | `info.is_banned(p)`, `info.ban_count()`, `info.cheats_allowed()`, `emotes.keys()` | gone |
 
-The reasons are now words with spaces: `not the host`, `not a custom game`, `player left`, `no platform id`, `already banned`, `too soon`.
+The reasons are now phrases that a script can show to a player: `not the host`, `not a custom game`, `player left`, `the host`, `a staff member`, `already leaving`, `no platform id`, `already banned`, `not available right now`, `too soon`, `the game didn't do it`.

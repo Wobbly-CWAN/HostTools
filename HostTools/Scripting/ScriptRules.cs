@@ -30,7 +30,7 @@ namespace HostTools.Scripting
             return null;
         }
 
-        /// <summary>The word a script gets after <c>false</c> or <c>nil</c>.</summary>
+        /// <summary>The phrase a script gets after <c>false</c> or <c>nil</c>.</summary>
         internal static string Word(Why why)
         {
             switch (why)
@@ -38,14 +38,14 @@ namespace HostTools.Scripting
                 case Why.NotHost: return "not the host";
                 case Why.NotCustomGame: return "not a custom game";
                 case Why.NoPlayer: return "player left";
-                case Why.Host: return "host";
-                case Why.Staff: return "staff";
-                case Why.Leaving: return "leaving";
+                case Why.Host: return "the host";
+                case Why.Staff: return "a staff member";
+                case Why.Leaving: return "already leaving";
                 case Why.NoPlatformId: return "no platform id";
                 case Why.AlreadyBanned: return "already banned";
-                case Why.Unavailable: return "unavailable";
+                case Why.Unavailable: return "not available right now";
                 case Why.Rate: return "too soon";
-                case Why.Failed: return "failed";
+                case Why.Failed: return "the game didn't do it";
                 default: return "ok";
             }
         }

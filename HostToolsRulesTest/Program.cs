@@ -70,7 +70,7 @@ namespace HostToolsRulesTest
 
         private static void WD1Words()
         {
-            var want = "ok, not the host, not a custom game, player left, host, staff, leaving, no platform id, already banned, unavailable, too soon, failed";
+            var want = "ok, not the host, not a custom game, player left, the host, a staff member, already leaving, no platform id, already banned, not available right now, too soon, the game didn't do it";
             var got = string.Join(", ", Enum.GetValues(typeof(Why)).Cast<Why>().Select(ScriptRules.Word));
             Check("WD1 the words", got == want && !got.Contains('_'), got);
         }

@@ -10,7 +10,7 @@ Needs ModdingToolkit 0.6.0. WobblyScript is optional.
 
 ### Changed or removed script calls
 
-- The reasons a call gives are now words with spaces: `not the host`, `not a custom game`, `player left`, `no platform id`, `already banned` and `too soon` (before: `not_host`, `not_custom_game`, `no_player`, `no_platform_id`, `already_banned` and `rate`).
+- The reasons a call gives are now phrases that a script can show to a player: `not the host`, `not a custom game`, `player left`, `the host`, `a staff member`, `already leaving`, `no platform id`, `already banned`, `not available right now`, `too soon` and `the game didn't do it` (before: `not_host`, `not_custom_game`, `no_player`, `host`, `staff`, `leaving`, `no_platform_id`, `already_banned`, `unavailable`, `rate` and `failed`).
 - `hosttools.info.version` is gone. A pack's manifest says which version it uses.
 - `hosttools.info.active` is now `hosttools.is_active`, a value without brackets.
 - `hosttools.info.max_players` is now `hosttools.max_players`, a value without brackets.

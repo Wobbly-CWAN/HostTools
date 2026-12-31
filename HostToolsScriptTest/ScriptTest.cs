@@ -527,15 +527,15 @@ namespace HostToolsScriptTest
             for (int i = 0; i < 2; i++)
             {
                 string id = Id(Local(i));
-                Expect($"S2 can_kick refuses the host's player {i + 1}", Kick, "can " + id, "false|host|nil");
-                Expect($"S2 kick refuses the host's player {i + 1}", Kick, "kick " + id, "false|host|nil");
+                Expect($"S2 can_kick refuses the host's player {i + 1}", Kick, "can " + id, "false|the host|nil");
+                Expect($"S2 kick refuses the host's player {i + 1}", Kick, "kick " + id, "false|the host|nil");
             }
             yield return Ask(Ban, "refuse");
             for (int i = 0; i < 2; i++)
             {
                 string id = Id(Local(i));
-                Expect($"S2 can_ban refuses the host's player {i + 1}", Ban, "can " + id, "false|host|nil");
-                Expect($"S2 ban refuses the host's player {i + 1}", Ban, "ban " + id, "false|host|nil");
+                Expect($"S2 can_ban refuses the host's player {i + 1}", Ban, "can " + id, "false|the host|nil");
+                Expect($"S2 ban refuses the host's player {i + 1}", Ban, "ban " + id, "false|the host|nil");
                 Check($"S2 the host's player {i + 1} isn't banned", !HostTools.Api.IsBanned(Local(i)));
             }
             Check("S2 the refused bans store nothing", Equals(store.GetValue(null), bans), $"{bans} -> {store.GetValue(null)}");
