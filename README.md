@@ -77,7 +77,7 @@ Without your yes the pack runs, and its kicks or bans answer "not allowed". The 
 
 **What a script can and can't do.**
 - It can never kick or ban anyone on your PC, or staff. It can't reach your files or run anything on your PC.
-- It can't unban, ban someone who isn't there, read platform IDs, or change the cap, cheats, money or your settings.
+- Through Host Tools it can't unban, ban someone who isn't there, read platform IDs, or change the cap, cheats, money or your settings. WobblyScript's own calls have their own permissions, such as the one for players' money.
 - A joined player's command doesn't make a pack kick or ban unless that player has the right themselves. A pack written to get around this can, so the permission you give the pack is the real limit.
 - Each pack is limited to 1 kick in 10 seconds and 6 in 10 minutes, and 1 ban in 30 seconds and 3 in 10 minutes. That slows a faulty pack but doesn't stop it: a game of a few joined PCs can still be emptied in under a minute. The banner tells you, and unticking the permission stops it.
 - Each time, you see a banner, "<pack name> kicked <name>: <reason>", and the audit log has a line with `script <pack id>` as who (with `for <player name>` when a player's command started it). A refusal for going too fast writes a `refused` line, one a minute at most.
