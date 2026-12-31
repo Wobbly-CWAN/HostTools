@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Offline tests of the script calls' rules (HostTools/Scripting/ScriptRules.cs) and of docs/script-calls.md against the
-       registered names (ScriptSurface.cs): no game, toolkit or WobblyScript. ScriptCallsDoc.cs is WobblyScript 1.0.1's:
+       registered names (ScriptSurface.cs): no game, toolkit or WobblyScript. ScriptCallsDoc.cs is WobblyScript 1.2.0's:
        copy, don't edit. At each release, copy the released docs/script-calls.md to baseline/.
        Run: dotnet run -c Release (in this folder). -->
   <PropertyGroup>

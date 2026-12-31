@@ -31,6 +31,28 @@ namespace HostToolsRulesTest
             }
         }
 
+        // CallsCheck.Module takes one grant for a whole module and no values, so this module is compared here.
+        private static List<string> Differences(CallsDoc doc, SurfaceModule module)
+        {
+            var registered = new Dictionary<string, (CallKind kind, string needs)>();
+            foreach (var name in module.Functions)
+                registered[module.Name + "." + name] =
+                    (CallKind.Call, module.Permissions.FirstOrDefault(p => p.Functions.Contains(name))?.Name);
+            foreach (var name in module.Facts) registered[module.Name + "." + name] = (CallKind.Field, null);
+            foreach (var name in module.Events) registered["event " + module.Name + "." + name] = (CallKind.Event, null);
+
+            var written = doc.Sections.Where(s => s.Module == module.Name && s.Major == module.Major).SelectMany(s => s.Entries).ToList();
+            var wrong = registered.Keys.Except(written.Select(e => e.Key)).Select(k => "not in the file: " + k).ToList();
+            foreach (var entry in written)
+            {
+                if (!registered.TryGetValue(entry.Key, out var code)) wrong.Add("not in the code: " + entry.Key);
+                else if (entry.Kind != code.kind) wrong.Add(entry.Key + ": the file has a " + entry.Kind + ", the code a " + code.kind);
+                else if (entry.Needs != code.needs)
+                    wrong.Add(entry.Key + ": needs is " + (entry.Needs ?? "absent") + ", the code's is " + (code.needs ?? "none"));
+            }
+            return wrong;
+        }
+
         private static void ScriptCallsFile()
         {
             var problems = new List<string>();
@@ -40,8 +62,8 @@ namespace HostToolsRulesTest
             var written = doc.Sections.Select(s => s.Module + " " + s.Major).ToList();
             Check("SC1 the file has one section for the module, and no other",
                 written.SequenceEqual(new[] { module.Name + " " + module.Major }), string.Join(", ", written));
-            var wrong = CallsCheck.Module(doc, module.Name, module.Major, null, module.Functions.Concat(module.Facts), module.Events);
-            Check("SC1 " + module.Name + ": the file and the registered names agree", wrong.Count == 0, string.Join(" | ", wrong));
+            var wrong = Differences(doc, module);
+            Check("SC1 " + module.Name + ": the file and the registered names and permissions agree", wrong.Count == 0, string.Join(" | ", wrong));
 
             Check("SC2 the file parses cleanly", problems.Count == 0, string.Join(" | ", problems));
             var product = Regex.Match(Embedded("HostTools.csproj"), "<Version>([^<]+)</Version>").Groups[1].Value;
