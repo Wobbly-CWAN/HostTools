@@ -289,11 +289,13 @@ namespace HostToolsScriptTest
             KeepFile(Path.Combine(folder, "audit.log"), stamp);
 
             Set(_hostTools, "Dev", "TreatEveryHostAsCustom", false);
+            Set(_scripts, "Dev", "DevMode", true);
 
             if (!WritePacks()) return false;
             // WobblyScript's config, through BepInEx's own API: the packs to host, and the host's yes to all but one.
             Set(_scripts, "Host", "Packs", Hosted);
             Approve(Kick, "hosttools.kick", true);
+            Approve(Kick, "hosttools.ban", true);
             Approve(CmdPack, "hosttools.kick", true);
             Approve(NoGrant, "hosttools.kick", false);
             Approve(NoGrant, "hosttools.ban", false);

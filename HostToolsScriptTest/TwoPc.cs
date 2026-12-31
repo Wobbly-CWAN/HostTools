@@ -254,6 +254,8 @@ namespace HostToolsScriptTest
                 {
                     Expect("[bridge] a script drops the joined PC's guest alone", Kick, "guest", "true|player|nil");
                     Expect("[bridge] the next kick at once is refused for the rate", Kick, "rate", "false|too soon|nil");
+                    Expect("[bridge] before the first kick the guest could be kicked", Kick, "free", "true|player|nil");
+                    Expect("[bridge] a ban right after the kicks is still free", Kick, "apart", "true|nil|nil");
                     t.LastKick = Time.realtimeSinceStartup;
                     lines = Audit(mark);
                     Bridge("the audit line names the pack: kick player by script " + Kick,
@@ -261,6 +263,12 @@ namespace HostToolsScriptTest
                     Bridge("one 'refused' audit line, rate limit", lines.Count(a => a.Action == "refused" && a.Actor == "script " + Kick && a.Reason == "rate limit") == 1, Lines(lines));
                     yield return Banner("the guest kick", "HT kick kicked " + guestName + ": t2 guest kick", since);
                     yield return Heard("hosttools.kicked for the guest", "kicked", $"{guestName}|script {Kick}|t2 guest kick|player|{t.Pc}");
+                    Cmd("ws reload");
+                    yield return Wait(1f);
+                    yield return Ask(Kick, "can " + t.FirstId);
+                    const string kept = "the pack's kick still counts after 'ws reload'";
+                    if (Time.realtimeSinceStartup - t.LastKick < 9f) Expect("[bridge] " + kept, Kick, "can_first", "false|too soon|nil");
+                    else Skip("T2 step 6 " + kept, "the host was too slow");
                     yield return Await(() => Guest() == null, 30f, o);
                     if (!Bridge("the guest leaves and the first player stays", o.Ok && Here(t.Connection), $"{Remotes().Count} remote players")) { _abort = true; yield break; }
                 }

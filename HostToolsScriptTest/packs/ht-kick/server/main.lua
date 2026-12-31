@@ -42,11 +42,19 @@ function tasks.rate(guest, first)
   local g, f = who(guest), who(first)
   if not g then report.say("placement=no player " .. guest) return end
   if not f then report.say("placement=no player " .. first) return end
+  say("free", hosttools.can_kick(g, "player"))
   local t = report.ms()
   local a, b = hosttools.kick(g, { scope = "player", reason = "t2 guest kick", message = guest_message })
   report.num("kick_ms rate", report.ms() - t)
   say("guest", a, b)
   say("rate", hosttools.kick(f, { reason = "t2 pc kick", message = pc_message }))
+  say("apart", hosttools.can_ban(f))
+end
+
+function tasks.can(first)
+  local f = who(first)
+  if not f then report.say("placement=no player " .. first) return end
+  say("can_first", hosttools.can_kick(f))
 end
 
 function tasks.message(first)

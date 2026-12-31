@@ -1,2 +1,2 @@
 { "id": "ht-kick", "name": "HT kick", "version": "0.1.0", "wobblyscript": "1.2",
-  "uses": { "httest.report": 1, "hosttools": 1 }, "permissions": [ "hosttools.kick" ] }
+  "uses": { "httest.report": 1, "hosttools": 1 }, "permissions": [ "hosttools.kick", "hosttools.ban" ] }
