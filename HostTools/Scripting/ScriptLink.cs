@@ -37,7 +37,7 @@ namespace HostTools.Scripting
                 var ws = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "WobblyScript");
                 if (ws == null)
                 {
-                    HostToolsPlugin.L.LogInfo("WobblyScript isn't installed: no script calls");
+                    HostToolsPlugin.L.LogInfo("WobblyScript isn't loaded: no script calls");
                     return;
                 }
                 Problem = ScriptRules.VersionProblem(ws.GetName().Version, Oldest);
