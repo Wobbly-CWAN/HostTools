@@ -6,6 +6,7 @@ Needs ModdingToolkit 0.6.0. WobblyScript is optional.
 - The default announcement is now "Welcome to the game." If you already have a settings file, it keeps the message it has.
 - Script calls are one module, `hosttools`, instead of four. They need WobblyScript 1.2.0 or newer. With an older one Host Tools works as before, without script calls, and its window says so. Packs written for 0.3.0 need an update (see below).
 - Without the host's permission, a kick or ban by a script answers "not allowed". The pack itself runs.
+- A pack's limits on kicks and bans now hold for the whole hosted game. Before, they started again in each world.
 
 ### Changed or removed script calls
 

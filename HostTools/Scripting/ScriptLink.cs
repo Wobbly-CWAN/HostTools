@@ -26,6 +26,9 @@ namespace HostTools.Scripting
         /// <summary>When each pack's last rate refusal went into the audit log.</summary>
         internal static readonly Dictionary<string, double> RateLogged = new Dictionary<string, double>();
 
+        /// <summary>Each pack's kicks and bans in this session. Kept here because a pack starts anew in every world.</summary>
+        internal static readonly Dictionary<string, ScriptRates> PackRates = new Dictionary<string, ScriptRates>();
+
         internal static void Init(HostToolsPlugin plugin)
         {
             try
@@ -62,6 +65,7 @@ namespace HostTools.Scripting
             Emotes.Reset();
             Pcs.Clear();
             RateLogged.Clear();
+            PackRates.Clear();
         }
     }
 }

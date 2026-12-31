@@ -116,7 +116,7 @@ namespace HostTools.Scripting
             var why = Target(e, scope);
             if (why != Why.Ok) { Refuse(c, why); return; }
             double now = Time.realtimeSinceStartup;
-            var rates = c.Script.State<ScriptRates>().Kick;
+            var rates = RatesOf(c).Kick;
             if (!rates.Free(now, KickGap, KickMax, KickWindow)) { RateRefused(c, "kick", e.Name, now); Refuse(c, Why.Rate); return; }
 
             var leaving = Moderation.Leaving(e, scope, out var applied);
@@ -135,7 +135,7 @@ namespace HostTools.Scripting
             if (!ScopeOf(c, word, out var scope)) return;
             var e = Roster.Of(player);
             var why = Target(e, scope);
-            if (why == Why.Ok && !c.Script.State<ScriptRates>().Kick.Free(Time.realtimeSinceStartup, KickGap, KickMax, KickWindow)) why = Why.Rate;
+            if (why == Why.Ok && !RatesOf(c).Kick.Free(Time.realtimeSinceStartup, KickGap, KickMax, KickWindow)) why = Why.Rate;
             if (why != Why.Ok) { Refuse(c, why); return; }
             Moderation.Leaving(e, scope, out var applied);
             c.Return(ScriptValue.Of(true), ScriptValue.Of(Word(applied)));
@@ -147,7 +147,7 @@ namespace HostTools.Scripting
         {
             var e = Roster.Of(c.Args.Player(0));
             var why = Bannable(e);
-            if (why == Why.Ok && !c.Script.State<ScriptRates>().Ban.Free(Time.realtimeSinceStartup, BanGap, BanMax, BanWindow)) why = Why.Rate;
+            if (why == Why.Ok && !RatesOf(c).Ban.Free(Time.realtimeSinceStartup, BanGap, BanMax, BanWindow)) why = Why.Rate;
             if (why != Why.Ok) Refuse(c, why);
             else c.Return(ScriptValue.Of(true));
         }
@@ -163,7 +163,7 @@ namespace HostTools.Scripting
             var why = Bannable(e);
             if (why != Why.Ok) { Refuse(c, why); return; }
             double now = Time.realtimeSinceStartup;
-            var rates = c.Script.State<ScriptRates>().Ban;
+            var rates = RatesOf(c).Ban;
             if (!rates.Free(now, BanGap, BanMax, BanWindow)) { RateRefused(c, "ban", e.Name, now); Refuse(c, Why.Rate); return; }
 
             why = ScriptRules.Of(Moderation.Ban(e, reason, message, Actor(c)).ToString());
@@ -231,6 +231,12 @@ namespace HostTools.Scripting
         private static string Word(Api.KickScope scope) => scope == Api.KickScope.Player ? "player" : "pc";
 
         private static string Actor(ScriptCall c) => ScriptRules.Actor(c.Script.PackId, c.ForPlayer ? c.Actor?.Name : null);
+
+        private static ScriptRates RatesOf(ScriptCall c)
+        {
+            if (!ScriptLink.PackRates.TryGetValue(c.Script.PackId, out var rates)) ScriptLink.PackRates[c.Script.PackId] = rates = new ScriptRates();
+            return rates;
+        }
 
         // One line per pack a minute, so a pack that keeps trying doesn't fill the log.
         private static void RateRefused(ScriptCall c, string verb, string playerName, double now)
