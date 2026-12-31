@@ -34,6 +34,7 @@ namespace HostToolsRulesTest
             R16Thumbs();
             SF1Surface();
             RT1RatesApart();
+            VP1Versions();
             ScriptCallsFile();
             Console.WriteLine($"RESULT pass={_pass} fail={_fail}");
             return _fail == 0 ? 0 : 1;
@@ -202,6 +203,19 @@ namespace HostToolsRulesTest
             for (int i = 0; i < 6; i++) r.Kick.Count(1000 + i * 20);
             Check("RT1 six kicks fill the kick rate", !r.Kick.Free(1200, 10, 6, 600));
             Check("RT1 and a ban is still free", r.Ban.Free(1200, 30, 3, 600));
+        }
+
+        private static void VP1Versions()
+        {
+            string Problem(string installed) => ScriptRules.VersionProblem(new Version(installed), new Version(1, 2, 0));
+            foreach (var old in new[] { "1.0.0.0", "1.1.1.0" })
+                Check("VP1 " + old + " is too old, and the line says which",
+                    Problem(old) == "Script calls need WobblyScript 1.2.0 or newer; " + old.Substring(0, 5) +
+                        " is installed. Everything else in Host Tools works.", Problem(old));
+            foreach (var fine in new[] { "1.2.0.0", "1.3.0.0" })
+                Check("VP1 " + fine + " is fine", Problem(fine) == null, Problem(fine));
+            Check("VP1 2.0.0.0 is too new", Problem("2.0.0.0") ==
+                "Script calls were written for WobblyScript 1; 2.0.0 is installed. Look for a newer Host Tools.", Problem("2.0.0.0"));
         }
 
         private static void R14PlainKey()

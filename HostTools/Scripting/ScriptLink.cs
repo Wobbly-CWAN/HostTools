@@ -13,7 +13,12 @@ namespace HostTools.Scripting
     internal static class ScriptLink
     {
         internal const string WobblyScriptGuid = "cwan.wobblyscript";
-        private static readonly Version Oldest = new Version(1, 0, 0);
+        private static readonly Version Oldest = new Version(1, 2, 0);
+
+        /// <summary>Why there are no script calls although WobblyScript is installed, or null.</summary>
+        internal static string Problem { get; private set; }
+
+        private const string NotAdded = "Script calls couldn't be added; the log says why.";
 
         /// <summary>The PCs' numbers in this session.</summary>
         internal static readonly PcNumbers Pcs = new PcNumbers();
@@ -32,27 +37,19 @@ namespace HostTools.Scripting
                     HostToolsPlugin.L.LogInfo("WobblyScript isn't installed: no script calls");
                     return;
                 }
-                var version = ws.GetName().Version;
-                if (version < Oldest)
-                {
-                    HostToolsPlugin.L.LogWarning($"Host Tools' script calls need WobblyScript {Oldest} or later; {version} is installed.");
-                    return;
-                }
-                if (version.Major > Oldest.Major)
-                {
-                    HostToolsPlugin.L.LogWarning($"Host Tools' script calls were written for WobblyScript {Oldest.Major}.x; {version} is installed: no script calls.");
-                    return;
-                }
-                Register(plugin);
+                Problem = ScriptRules.VersionProblem(ws.GetName().Version, Oldest);
+                if (Problem != null) HostToolsPlugin.L.LogWarning(Problem);
+                else if (!Register(plugin)) Problem = NotAdded;
             }
             catch (Exception e)
             {
+                Problem = NotAdded;
                 HostToolsPlugin.L.LogWarning($"WobblyScript is installed but Host Tools' script calls couldn't be added: {e.GetType().Name}: {e.Message}");
             }
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void Register(HostToolsPlugin plugin) => ScriptBridge.Register(plugin);
+        private static bool Register(HostToolsPlugin plugin) => ScriptBridge.Register(plugin);
 
         /// <summary>The number of that player's PC; take it before a disconnect.</summary>
         internal static int PcOf(PlayerEntry e) => PcOf(e, out _);

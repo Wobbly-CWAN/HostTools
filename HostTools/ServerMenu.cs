@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using HawkNetworking;
+using HostTools.Scripting;
 using ModdingToolkit;
 
 namespace HostTools
@@ -73,6 +74,7 @@ namespace HostTools
         {
             int count = Session.PlayerCount(), cap = Cap.CurrentCap();
             page.Info($"{count} of {cap} players. Joins: {(Joins.GameSaysJoinable() ? "open" : "closed")}.");
+            if (ScriptLink.Problem != null) page.Info(ScriptLink.Problem);
 
             var max = page.AddStepper("Max players", () => Settings.MaxPlayers.Value, v => Settings.MaxPlayers.Value = (int)v,
                 1f, Settings.MinPlayers, Settings.MaxPlayersLimit, "0");

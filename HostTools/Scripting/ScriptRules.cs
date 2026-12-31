@@ -18,6 +18,18 @@ namespace HostTools.Scripting
         /// <summary>The longest emote key accepted while the game's own list of keys is unknown.</summary>
         internal const int MaxKey = 64;
 
+        /// <summary>Why the installed WobblyScript can't take the script calls, or null when it can.</summary>
+        internal static string VersionProblem(Version installed, Version oldest)
+        {
+            if (installed < oldest)
+                return $"Script calls need WobblyScript {oldest.ToString(3)} or newer; {installed.ToString(3)} is installed. " +
+                    "Everything else in Host Tools works.";
+            if (installed.Major > oldest.Major)
+                return $"Script calls were written for WobblyScript {oldest.Major}; {installed.ToString(3)} is installed. " +
+                    "Look for a newer Host Tools.";
+            return null;
+        }
+
         /// <summary>The word a script gets after <c>false</c> or <c>nil</c>.</summary>
         internal static string Word(Why why)
         {
