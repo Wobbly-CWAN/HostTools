@@ -32,6 +32,8 @@ namespace HostToolsRulesTest
             R14PlainKey();
             R15Notice();
             R16Thumbs();
+            SF1Surface();
+            RT1RatesApart();
             ScriptCallsFile();
             Console.WriteLine($"RESULT pass={_pass} fail={_fail}");
             return _fail == 0 ? 0 : 1;
@@ -179,6 +181,27 @@ namespace HostToolsRulesTest
                 && ScriptRules.Thumb(keys, ScriptRules.ThumbsDown) == "Thumbs Down");
             Check("R16 nil while the list is unread or lacks the key",
                 ScriptRules.Thumb(null, ScriptRules.ThumbsUp) == null && ScriptRules.Thumb(new[] { "Wave" }, ScriptRules.ThumbsDown) == null);
+        }
+
+        private static void SF1Surface()
+        {
+            var m = ScriptSurface.Module;
+            var names = m.Functions.Concat(m.Facts).Concat(m.Events).ToList();
+            var twice = names.GroupBy(n => n).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+            Check("SF1 each name once, over functions, facts and events", twice.Count == 0, string.Join(", ", twice));
+            var missing = m.Permissions.SelectMany(p => p.Functions).Where(f => !m.Functions.Contains(f)).ToList();
+            Check("SF1 each permission's functions exist", missing.Count == 0, string.Join(", ", missing));
+            var need = string.Join("; ", m.Permissions.Select(p => p.Name + ": " + string.Join(" ", p.Functions)));
+            Check("SF1 every kick and ban call needs its permission",
+                need == "hosttools.kick: kick can_kick; hosttools.ban: ban can_ban", need);
+        }
+
+        private static void RT1RatesApart()
+        {
+            var r = new ScriptRates();
+            for (int i = 0; i < 6; i++) r.Kick.Count(1000 + i * 20);
+            Check("RT1 six kicks fill the kick rate", !r.Kick.Free(1200, 10, 6, 600));
+            Check("RT1 and a ban is still free", r.Ban.Free(1200, 30, 3, 600));
         }
 
         private static void R14PlainKey()

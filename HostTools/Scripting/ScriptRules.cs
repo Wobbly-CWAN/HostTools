@@ -137,6 +137,12 @@ namespace HostTools.Scripting
         }
     }
 
+    /// <summary>A pack's kicks and bans, counted apart.</summary>
+    internal sealed class ScriptRates
+    {
+        internal readonly Rates Kick = new Rates(), Ban = new Rates();
+    }
+
     /// <summary>
     /// A small number for each PC, so a script can tell PCs apart without seeing an ID. With a platform ID the number comes
     /// from it and survives a rejoin (stable); without one it comes from the connection. The host's PC is 0.

@@ -36,14 +36,12 @@ namespace HostToolsRulesTest
             var problems = new List<string>();
             var doc = CallsDoc.Parse(Embedded("docs/script-calls.md"), problems);
 
-            var sections = ScriptSurface.All.Select(m => m.Name + " " + m.Major).ToList();
+            var module = ScriptSurface.Module;
             var written = doc.Sections.Select(s => s.Module + " " + s.Major).ToList();
-            Check("SC1 the file has one section for each module, and no other", sections.SequenceEqual(written), string.Join(", ", written));
-            foreach (var m in ScriptSurface.All)
-            {
-                var wrong = CallsCheck.Module(doc, m.Name, m.Major, m.Grant, m.Functions, m.Events);
-                Check("SC1 " + m.Name + ": the file and the registered names agree", wrong.Count == 0, string.Join(" | ", wrong));
-            }
+            Check("SC1 the file has one section for the module, and no other",
+                written.SequenceEqual(new[] { module.Name + " " + module.Major }), string.Join(", ", written));
+            var wrong = CallsCheck.Module(doc, module.Name, module.Major, null, module.Functions.Concat(module.Facts), module.Events);
+            Check("SC1 " + module.Name + ": the file and the registered names agree", wrong.Count == 0, string.Join(" | ", wrong));
 
             Check("SC2 the file parses cleanly", problems.Count == 0, string.Join(" | ", problems));
             var product = Regex.Match(Embedded("HostTools.csproj"), "<Version>([^<]+)</Version>").Groups[1].Value;

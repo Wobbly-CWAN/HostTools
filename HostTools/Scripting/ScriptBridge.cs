@@ -8,7 +8,7 @@ using WobblyScript;
 namespace HostTools.Scripting
 {
     /// <summary>
-    /// The modules Host Tools offers to script packs, and the only class that names WobblyScript's types (see
+    /// The module Host Tools offers to script packs, and the only class that names WobblyScript's types (see
     /// <see cref="ScriptLink"/>). A script acts as staff that isn't the host, and only kicks or bans with the host's
     /// permission for its pack: never the host's PC or staff (D106), within a rate per pack, with an audit line each time.
     /// </summary>
@@ -17,75 +17,77 @@ namespace HostTools.Scripting
         private const double KickGap = 10, KickWindow = 600, BanGap = 30, BanWindow = 600, RateLogEvery = 60;
         private const int KickMax = 6, BanMax = 3;
 
-        internal static void Register(HostToolsPlugin plugin)
+        /// <summary>False when WobblyScript refused the module; the log then says why.</summary>
+        internal static bool Register(HostToolsPlugin plugin)
         {
-            Info(plugin);
-            EmoteWheel(plugin);
-            Kicks(plugin);
-            Bans(plugin);
-        }
-
-        // Registers the module by walking its names in ScriptSurface, so the code and docs/script-calls.md share one list.
-        // Null when WobblyScript refused it.
-        private static ScriptModule Add(HostToolsPlugin plugin, SurfaceModule surface, Dictionary<string, Action<ScriptCall>> handlers)
-        {
-            var m = ScriptModules.Register(plugin, surface.Name, surface.Major, surface.Minor, grant: surface.Grant, grantLabel: surface.GrantLabel);
+            var surface = ScriptSurface.Module;
+            var m = ScriptModules.Register(plugin, surface.Name, surface.Major, surface.Minor);
             if (!m.Registered)
             {
                 HostToolsPlugin.L.LogWarning($"Script calls: {surface.Name} couldn't be added: {m.Problem}");
-                return null;
+                return false;
             }
-            foreach (var name in surface.Functions)
-                if (handlers.TryGetValue(name, out var handler)) m.Function(name, call => handler(call));
-                else HostToolsPlugin.L.LogError($"Script calls: {surface.Name}.{name} has no handler.");
-            foreach (var name in handlers.Keys.Where(k => !surface.Functions.Contains(k)))
-                HostToolsPlugin.L.LogError($"Script calls: {surface.Name}.{name} isn't in ScriptSurface, so it isn't offered.");
+
+            foreach (var permission in surface.Permissions) m.Permission(permission.Name, permission.Label);
+            Declare(surface.Functions, Functions(), (name, run) => m.Function(name, run));
+            foreach (var permission in surface.Permissions)
+                foreach (var name in permission.Functions) m.Function(name).Needs(permission.Name);
+            Declare(surface.Facts, Facts(), (name, get) => m.Property(name, get));
             foreach (var name in surface.Events) m.Event(name);
             HostToolsPlugin.L.LogInfo($"Script calls: {surface.Name} {surface.Major}.{surface.Minor} added.");
-            return m;
-        }
-
-        // ---- hosttools.info ----
-
-        private static void Info(HostToolsPlugin plugin)
-        {
-            var surface = ScriptSurface.Info;
-            var m = Add(plugin, surface, new Dictionary<string, Action<ScriptCall>>
-            {
-                ["version"] = c => c.Return(ScriptValue.Of((double)surface.Major), ScriptValue.Of((double)surface.Minor)),
-                ["active"] = c =>
-                {
-                    var why = Active();
-                    if (why == Why.Ok) c.Return(ScriptValue.Of(true));
-                    else Refuse(c, why);
-                },
-                ["is_staff"] = c => About(c, e => c.Return(ScriptValue.Of(Staff.IsStaff(e.Player)))),
-                ["on_host_pc"] = c => About(c, e => c.Return(ScriptValue.Of(e.OnHostMachine))),
-                ["is_guest"] = c => About(c, e => c.Return(ScriptValue.Of(e.IsGuest))),
-                ["same_pc"] = c => About(c, e =>
-                {
-                    var list = new ScriptTable();
-                    int i = 0;
-                    foreach (var other in Moderation.Leaving(e, Api.KickScope.Pc, out _)) list[++i] = ScriptValue.Of(other.Player);
-                    c.Return(ScriptValue.Of(list));
-                }),
-                ["pc"] = c => About(c, e =>
-                {
-                    int n = ScriptLink.PcOf(e, out bool stable);
-                    c.Return(ScriptValue.Of((double)n), ScriptValue.Of(stable));
-                }),
-                ["platform"] = c => About(c, e => c.Return(ScriptValue.Of(e.Id.Known ? e.Id.Platform.ToString() : ""))),
-                ["is_banned"] = c => About(c, e => c.Return(ScriptValue.Of(BanStore.IsBanned(e.Id)))),
-                ["leaving"] = c => About(c, e => c.Return(ScriptValue.Of(Moderation.IsLeaving(e)))),
-                ["max_players"] = c => InGame(c, () => c.Return(ScriptValue.Of((double)Cap.CurrentCap()))),
-                ["player_count"] = c => InGame(c, () => c.Return(ScriptValue.Of((double)Session.PlayerCount()))),
-                ["cheats_allowed"] = c => InGame(c, () => c.Return(ScriptValue.Of(Settings.CheatsAllowed.Value))),
-                ["ban_count"] = c => c.Return(ScriptValue.Of((double)BanStore.All.Count)),   // works outside a custom game too
-            });
-            if (m == null) return;
 
             Api.PlayerKicked += a => m.Raise("kicked", ScriptValue.Of(Action(a)));
             Api.PlayerBanned += a => m.Raise("banned", ScriptValue.Of(Action(a)));
+            Emotes.Init(plugin);
+            Emotes.Played += (player, key) => m.Raise("emoted", ScriptValue.Of(player), ScriptValue.Of(key));
+            return true;
+        }
+
+        // Registers by walking the names in ScriptSurface, so the code and docs/script-calls.md share one list.
+        private static void Declare<T>(string[] names, Dictionary<string, T> handlers, Action<string, T> add)
+        {
+            foreach (var name in names)
+                if (handlers.TryGetValue(name, out var handler)) add(name, handler);
+                else HostToolsPlugin.L.LogError($"Script calls: {ScriptSurface.Module.Name}.{name} has no handler.");
+            foreach (var name in handlers.Keys.Where(k => !names.Contains(k)))
+                HostToolsPlugin.L.LogError($"Script calls: {ScriptSurface.Module.Name}.{name} isn't in ScriptSurface, so it isn't offered.");
+        }
+
+        private static Dictionary<string, Action<ScriptCall>> Functions() => new Dictionary<string, Action<ScriptCall>>
+        {
+            ["is_staff"] = c => About(c, e => c.Return(ScriptValue.Of(Staff.IsStaff(e.Player)))),
+            ["is_guest"] = c => About(c, e => c.Return(ScriptValue.Of(e.IsGuest))),
+            ["same_pc"] = c => About(c, e =>
+            {
+                var list = new ScriptTable();
+                int i = 0;
+                foreach (var other in Moderation.Leaving(e, Api.KickScope.Pc, out _)) list[++i] = ScriptValue.Of(other.Player);
+                c.Return(ScriptValue.Of(list));
+            }),
+            ["pc"] = c => About(c, e =>
+            {
+                int n = ScriptLink.PcOf(e, out bool stable);
+                c.Return(ScriptValue.Of((double)n), ScriptValue.Of(stable));
+            }),
+            ["platform"] = c => About(c, e => c.Return(ScriptValue.Of(e.Id.Known ? e.Id.Platform.ToString() : ""))),
+            ["kick"] = Kick,
+            ["can_kick"] = CanKick,
+            ["ban"] = Ban,
+            ["can_ban"] = CanBan,
+        };
+
+        private static Dictionary<string, Func<ScriptValue>> Facts() => new Dictionary<string, Func<ScriptValue>>
+        {
+            ["is_active"] = () => ScriptValue.Of(Active() == Why.Ok),
+            ["max_players"] = () => Active() == Why.Ok ? ScriptValue.Of((double)Cap.CurrentCap()) : ScriptValue.Nil,
+            ["thumbs_up"] = () => Thumb(ScriptRules.ThumbsUp),
+            ["thumbs_down"] = () => Thumb(ScriptRules.ThumbsDown),
+        };
+
+        private static ScriptValue Thumb(string key)
+        {
+            var found = ScriptRules.Thumb(Emotes.Keys(), key);
+            return found == null ? ScriptValue.Nil : ScriptValue.Of(found);
         }
 
         // No platform ID goes to a script; the name is text, since the player may be gone when the handler runs.
@@ -100,45 +102,7 @@ namespace HostTools.Scripting
             return t;
         }
 
-        // ---- hosttools.emotes ----
-
-        private static void EmoteWheel(HostToolsPlugin plugin)
-        {
-            var m = Add(plugin, ScriptSurface.Emotes, new Dictionary<string, Action<ScriptCall>>
-            {
-                ["keys"] = c =>
-                {
-                    var keys = Emotes.Keys();
-                    if (keys == null) { Unknown(c); return; }
-                    var list = new ScriptTable();
-                    for (int i = 0; i < keys.Count; i++) list[i + 1] = ScriptValue.Of(keys[i]);
-                    c.Return(ScriptValue.Of(list));
-                },
-                ["thumbs_up"] = c => Thumb(c, ScriptRules.ThumbsUp),
-                ["thumbs_down"] = c => Thumb(c, ScriptRules.ThumbsDown),
-            });
-            if (m == null) return;
-
-            Emotes.Init(plugin);
-            Emotes.Played += (player, key) => m.Raise("played", ScriptValue.Of(player), ScriptValue.Of(key));
-        }
-
-        private static void Unknown(ScriptCall c) => c.Return(ScriptValue.Nil, ScriptValue.Of("unknown"));
-
-        private static void Thumb(ScriptCall c, string key)
-        {
-            var found = ScriptRules.Thumb(Emotes.Keys(), key);
-            if (found == null) Unknown(c);
-            else c.Return(ScriptValue.Of(found));
-        }
-
-        // ---- hosttools.kick ----
-
-        private static void Kicks(HostToolsPlugin plugin) => Add(plugin, ScriptSurface.Kick, new Dictionary<string, Action<ScriptCall>>
-        {
-            ["kick"] = Kick,
-            ["can"] = CanKick,
-        });
+        // ---- kick ----
 
         private static void Kick(ScriptCall c)
         {
@@ -152,7 +116,7 @@ namespace HostTools.Scripting
             var why = Target(e, scope);
             if (why != Why.Ok) { Refuse(c, why); return; }
             double now = Time.realtimeSinceStartup;
-            var rates = c.Script.State<Rates>();
+            var rates = c.Script.State<ScriptRates>().Kick;
             if (!rates.Free(now, KickGap, KickMax, KickWindow)) { RateRefused(c, "kick", e.Name, now); Refuse(c, Why.Rate); return; }
 
             var leaving = Moderation.Leaving(e, scope, out var applied);
@@ -171,26 +135,22 @@ namespace HostTools.Scripting
             if (!ScopeOf(c, word, out var scope)) return;
             var e = Roster.Of(player);
             var why = Target(e, scope);
-            if (why == Why.Ok && !c.Script.State<Rates>().Free(Time.realtimeSinceStartup, KickGap, KickMax, KickWindow)) why = Why.Rate;
+            if (why == Why.Ok && !c.Script.State<ScriptRates>().Kick.Free(Time.realtimeSinceStartup, KickGap, KickMax, KickWindow)) why = Why.Rate;
             if (why != Why.Ok) { Refuse(c, why); return; }
             Moderation.Leaving(e, scope, out var applied);
             c.Return(ScriptValue.Of(true), ScriptValue.Of(Word(applied)));
         }
 
-        // ---- hosttools.ban ----
+        // ---- ban ----
 
-        private static void Bans(HostToolsPlugin plugin) => Add(plugin, ScriptSurface.Ban, new Dictionary<string, Action<ScriptCall>>
+        private static void CanBan(ScriptCall c)
         {
-            ["ban"] = Ban,
-            ["can"] = c =>
-            {
-                var e = Roster.Of(c.Args.Player(0));
-                var why = Bannable(e);
-                if (why == Why.Ok && !c.Script.State<Rates>().Free(Time.realtimeSinceStartup, BanGap, BanMax, BanWindow)) why = Why.Rate;
-                if (why != Why.Ok) Refuse(c, why);
-                else c.Return(ScriptValue.Of(true));
-            },
-        });
+            var e = Roster.Of(c.Args.Player(0));
+            var why = Bannable(e);
+            if (why == Why.Ok && !c.Script.State<ScriptRates>().Ban.Free(Time.realtimeSinceStartup, BanGap, BanMax, BanWindow)) why = Why.Rate;
+            if (why != Why.Ok) Refuse(c, why);
+            else c.Return(ScriptValue.Of(true));
+        }
 
         private static void Ban(ScriptCall c)
         {
@@ -203,7 +163,7 @@ namespace HostTools.Scripting
             var why = Bannable(e);
             if (why != Why.Ok) { Refuse(c, why); return; }
             double now = Time.realtimeSinceStartup;
-            var rates = c.Script.State<Rates>();
+            var rates = c.Script.State<ScriptRates>().Ban;
             if (!rates.Free(now, BanGap, BanMax, BanWindow)) { RateRefused(c, "ban", e.Name, now); Refuse(c, Why.Rate); return; }
 
             why = ScriptRules.Of(Moderation.Ban(e, reason, message, Actor(c)).ToString());
@@ -237,23 +197,15 @@ namespace HostTools.Scripting
         // nil, why: what a read answers.
         private static void NoAnswer(ScriptCall c, Why why) => c.Return(ScriptValue.Nil, ScriptValue.Of(ScriptRules.Word(why)));
 
-        private static void InGame(ScriptCall c, Action answer)
-        {
-            var why = Active();
-            if (why != Why.Ok) NoAnswer(c, why);
-            else answer();
-        }
-
         // A read about the player in the first argument. The argument is checked first, in or out of a custom game.
         private static void About(ScriptCall c, Action<PlayerEntry> answer)
         {
             var player = c.Args.Player(0);
-            InGame(c, () =>
-            {
-                var e = Roster.Of(player);
-                if (e == null) NoAnswer(c, Why.NoPlayer);
-                else answer(e);
-            });
+            var why = Active();
+            if (why != Why.Ok) { NoAnswer(c, why); return; }
+            var e = Roster.Of(player);
+            if (e == null) NoAnswer(c, Why.NoPlayer);
+            else answer(e);
         }
 
         private static bool TextOf(ScriptCall c, ScriptTable opts, string key, out string text)

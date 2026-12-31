@@ -5,10 +5,15 @@ namespace HostTools.Scripting
     {
         internal string Name;
         internal int Major, Minor;
-        /// <summary>The permission a pack needs for any call of the module, or null.</summary>
-        internal string Grant;
-        internal string GrantLabel;
-        internal string[] Functions = new string[0], Events = new string[0];
+        internal string[] Functions, Facts, Events;
+        internal SurfacePermission[] Permissions;
+    }
+
+    /// <summary>A permission the host is asked about, and the functions that need it.</summary>
+    internal sealed class SurfacePermission
+    {
+        internal string Name, Label;
+        internal string[] Functions;
     }
 
     /// <summary>
@@ -17,38 +22,25 @@ namespace HostTools.Scripting
     /// </summary>
     internal static class ScriptSurface
     {
-        internal static readonly SurfaceModule Info = new SurfaceModule
+        internal static readonly SurfaceModule Module = new SurfaceModule
         {
-            Name = "hosttools.info", Major = 1, Minor = 0,
-            Functions = new[]
+            Name = "hosttools", Major = 1, Minor = 0,
+            Functions = new[] { "is_staff", "is_guest", "same_pc", "pc", "platform", "kick", "can_kick", "ban", "can_ban" },
+            Facts = new[] { "is_active", "max_players", "thumbs_up", "thumbs_down" },
+            Events = new[] { "emoted", "kicked", "banned" },
+            Permissions = new[]
             {
-                "version", "active", "is_staff", "on_host_pc", "is_guest", "same_pc", "pc", "platform", "is_banned", "leaving",
-                "max_players", "player_count", "cheats_allowed", "ban_count",
+                new SurfacePermission
+                {
+                    Name = "hosttools.kick", Label = "Kick joined players (they can come back)",
+                    Functions = new[] { "kick", "can_kick" },
+                },
+                new SurfacePermission
+                {
+                    Name = "hosttools.ban", Label = "Ban joined players (until you unban them)",
+                    Functions = new[] { "ban", "can_ban" },
+                },
             },
-            Events = new[] { "kicked", "banned" },
         };
-
-        internal static readonly SurfaceModule Emotes = new SurfaceModule
-        {
-            Name = "hosttools.emotes", Major = 1, Minor = 0,
-            Functions = new[] { "keys", "thumbs_up", "thumbs_down" },
-            Events = new[] { "played" },
-        };
-
-        internal static readonly SurfaceModule Kick = new SurfaceModule
-        {
-            Name = "hosttools.kick", Major = 1, Minor = 0,
-            Grant = "hosttools.kick", GrantLabel = "Kick joined players (they can come back)",
-            Functions = new[] { "kick", "can" },
-        };
-
-        internal static readonly SurfaceModule Ban = new SurfaceModule
-        {
-            Name = "hosttools.ban", Major = 1, Minor = 0,
-            Grant = "hosttools.ban", GrantLabel = "Ban joined players (until you unban them)",
-            Functions = new[] { "ban", "can" },
-        };
-
-        internal static readonly SurfaceModule[] All = { Info, Emotes, Kick, Ban };
     }
 }
