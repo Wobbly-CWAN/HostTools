@@ -67,13 +67,13 @@ Kick is the host's choice of scope. For a split-screen guest on another PC, **ki
 
 ## Script calls
 
-With [WobblyScript](https://github.com/Wobbly-CWAN/WobblyScript) (1.0 or a later 1.x) installed too, its Lua script packs can use Host Tools: read who is here, see which emote a player used, and, if you allow it, kick and ban. Neither mod needs the other. Without WobblyScript there are no script calls and everything else works as before. Every call is listed in [docs/script-calls.md](docs/script-calls.md).
+With [WobblyScript](https://github.com/Wobbly-CWAN/WobblyScript) 1.2.0 or newer installed too, its Lua script packs can use Host Tools: read who is here, see which emote a player used, and, if you allow it, kick and ban. Scripts need that version; nothing else in Host Tools needs WobblyScript. Without it there are no script calls and everything else works as before. With an older WobblyScript the Server window says, while you host a custom game, that script calls need 1.2.0. Every call is listed in [docs/script-calls.md](docs/script-calls.md), with what changed for packs written for Host Tools 0.3.0.
 
 **Your permission.** A pack that wants to kick or ban is asked about when you host, separately for each:
 - "Allow <pack>: Kick joined players (they can come back)"
 - "Allow <pack>: Ban joined players (until you unban them)"
 
-The pack doesn't load without your yes. The answer is remembered on your PC, an updated pack included, and you can take it back.
+Without your yes the pack runs, and its kicks or bans answer "not allowed". The answer is remembered on your PC, an updated pack included, and you can take it back.
 
 **What a script can and can't do.**
 - It can never kick or ban anyone on your PC, or staff. It can't reach your files or run anything on your PC.
@@ -84,11 +84,13 @@ The pack doesn't load without your yes. The answer is remembered on your PC, an 
 
 A kick with a message disconnects about 4 seconds after the message shows. On a host PC that is stalling badly it takes longer; kick without a message to remove someone at once.
 
-A script that keeps a player handle after they left gets a script error when it uses it. `Ban` from the Server window or console on an ID that is already banned disconnects them again without an audit line; a script's ban answers `already_banned` and does nothing.
+A script that keeps a player handle after they left gets a script error when it uses it. `Ban` from the Server window or console on an ID that is already banned disconnects them again without an audit line; a script's ban answers `already banned` and does nothing.
 
 ### What was tested
 
-On the Steam exe and PC Game Pass the four modules load and the reads work. With a second PC that had no ModdingToolkit, Host Tools or WobblyScript, over a direct IP connection: a script dropped its split-screen guest alone, kicked the PC with and without a message, banned it, and unban let it back in. The host's banner, the audit lines, the events, the kick rate, and emotes from the other PC (thumbs up and down, sent by the test plugin through the game's own emote call) all worked. A script's kick or ban of the host's own players was refused. Without WobblyScript, Host Tools loads as before (checked on the Steam and Crossplay exes).
+These runs were made with Host Tools 0.3.0 and WobblyScript 1.0. Host Tools 0.4.0's script calls haven't run in a game yet.
+
+On the Steam exe and PC Game Pass the script calls loaded and the reads worked. With a second PC that had no ModdingToolkit, Host Tools or WobblyScript, over a direct IP connection: a script dropped its split-screen guest alone, kicked the PC with and without a message, banned it, and unban let it back in. The host's banner, the audit lines, the events, the kick rate, and emotes from the other PC (thumbs up and down, sent by the test plugin through the game's own emote call) all worked. A script's kick or ban of the host's own players was refused. Without WobblyScript, Host Tools loads as before (checked on the Steam and Crossplay exes).
 
 Not tried in a game yet:
 - A joined player's command being refused for lack of the right to kick or ban.
@@ -99,7 +101,7 @@ Not tried in a game yet:
 - A script ban with a message.
 - The names in the host's banner when a PC is kicked while its guest is still in.
 - The ban rate's refusal, and the most kicks or bans in 10 minutes.
-- `hosttools.info.kicked` for a kick another mod made.
+- `hosttools.kicked` for a kick another mod made.
 - More than one joined PC, and two packs acting at once.
 - The 4 seconds between message and disconnect for a script's kick on a host running at normal speed (the test host's was slow and took 13 to 18 seconds).
 
