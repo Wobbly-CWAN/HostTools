@@ -11,7 +11,7 @@ namespace HostToolsRulesTest
         private static void Check(string name, bool ok, string detail = "")
         {
             if (ok) _pass++; else _fail++;
-            Console.WriteLine((ok ? "PASS " : "FAIL ") + name + (ok || detail.Length == 0 ? "" : ": " + detail));
+            Console.WriteLine((ok ? "PASS " : "FAIL ") + name + (ok || string.IsNullOrEmpty(detail) ? "" : ": " + detail));
         }
 
         private static int Main()
