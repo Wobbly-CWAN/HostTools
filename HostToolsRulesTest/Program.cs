@@ -212,7 +212,7 @@ namespace HostToolsRulesTest
                 Check("VP1 " + old + " is too old, and the line says which",
                     Problem(old) == "Script calls need WobblyScript 1.2.0 or newer; " + old.Substring(0, 5) +
                         " is installed. Everything else in Host Tools works.", Problem(old));
-            foreach (var fine in new[] { "1.2.0.0", "1.3.0.0" })
+            foreach (var fine in new[] { "1.2.0", "1.2.0.0", "1.3.0.0" })
                 Check("VP1 " + fine + " is fine", Problem(fine) == null, Problem(fine));
             Check("VP1 2.0.0.0 is too new", Problem("2.0.0.0") ==
                 "Script calls were written for WobblyScript 1; 2.0.0 is installed. Look for a newer Host Tools.", Problem("2.0.0.0"));
