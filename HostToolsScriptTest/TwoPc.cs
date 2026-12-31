@@ -209,11 +209,10 @@ namespace HostToolsScriptTest
             yield return Ask(Read, "read");
             var pc = Report.Value(Read, "pc " + t.FirstId) ?? "";
             var parts = pc.Split('|');
-            Bridge("info.pc of the joined player is 1 or more and stable", parts.Length == 2 && int.TryParse(parts[0], out int n) && n >= 1 && parts[1] == "true", pc);
+            Bridge("hosttools.pc of the joined player is 1 or more and stable", parts.Length == 2 && int.TryParse(parts[0], out int n) && n >= 1 && parts[1] == "true", pc);
             t.Pc = parts[0];
-            Expect("[bridge] info.platform of the joined player", Read, "platform " + t.FirstId, "DirectIp|nil");
+            Expect("[bridge] hosttools.platform of the joined player", Read, "platform " + t.FirstId, "DirectIp|nil");
             Expect("[bridge] the joined player isn't staff", Read, "is_staff " + t.FirstId, "false|nil");
-            Expect("[bridge] nor on the host's PC", Read, "on_host_pc " + t.FirstId, "false|nil");
         }
 
         private IEnumerator RemoteEmotes(TwoPcState t)
@@ -224,11 +223,11 @@ namespace HostToolsScriptTest
             // Not Placed: the kicks don't need the emotes, so the run goes on.
             Check("[test placement] the other PC's two emote RPCs reach the host", o.Ok, string.Join(", ", _rawEmotes));
             yield return Until(() => Played().Contains(up) && Played().Contains(down), 5f);
-            Bridge("hosttools.emotes.played arrives with the joined player: Thumbs Up", Played().Contains(up), string.Join(", ", Played()));
+            Bridge("hosttools.emoted arrives with the joined player: Thumbs Up", Played().Contains(up), string.Join(", ", Played()));
             Bridge("and Thumbs Down", Played().Contains(down), string.Join(", ", Played()));
-            yield return Ask(Read, "keys");
-            Expect("[bridge] thumbs_up()", Read, "thumbs_up", "Thumbs Up|nil");
-            Expect("[bridge] thumbs_down()", Read, "thumbs_down", "Thumbs Down|nil");
+            yield return Ask(Read, "thumbs");
+            Expect("[bridge] thumbs_up", Read, "thumbs_up", "Thumbs Up|nil");
+            Expect("[bridge] thumbs_down", Read, "thumbs_down", "Thumbs Down|nil");
         }
 
         private IEnumerator GuestAndRate(TwoPcState t)
@@ -254,14 +253,14 @@ namespace HostToolsScriptTest
                 if (Acted(Kick))
                 {
                     Expect("[bridge] a script drops the joined PC's guest alone", Kick, "guest", "true|player|nil");
-                    Expect("[bridge] the next kick at once is refused for the rate", Kick, "rate", "false|rate|nil");
+                    Expect("[bridge] the next kick at once is refused for the rate", Kick, "rate", "false|too soon|nil");
                     t.LastKick = Time.realtimeSinceStartup;
                     lines = Audit(mark);
                     Bridge("the audit line names the pack: kick player by script " + Kick,
                         lines.Count(a => a.Action == "kick player" && a.Actor == "script " + Kick && a.Target.Contains("(only this guest leaves)")) == 1, Lines(lines));
                     Bridge("one 'refused' audit line, rate limit", lines.Count(a => a.Action == "refused" && a.Actor == "script " + Kick && a.Reason == "rate limit") == 1, Lines(lines));
                     yield return Banner("the guest kick", "HT kick kicked " + guestName + ": t2 guest kick", since);
-                    yield return Heard("info.kicked for the guest", "kicked", $"{guestName}|script {Kick}|t2 guest kick|player|{t.Pc}");
+                    yield return Heard("hosttools.kicked for the guest", "kicked", $"{guestName}|script {Kick}|t2 guest kick|player|{t.Pc}");
                     yield return Await(() => Guest() == null, 30f, o);
                     if (!Bridge("the guest leaves and the first player stays", o.Ok && Here(t.Connection), $"{Remotes().Count} remote players")) { _abort = true; yield break; }
                 }
@@ -286,7 +285,7 @@ namespace HostToolsScriptTest
             Bridge("the audit line: kick pc by script " + Kick,
                 lines.Any(a => a.Action == "kick pc" && a.Actor == "script " + Kick && a.Target.Contains("(whole PC leaves)") && a.Target.Contains(t.FirstName)), Lines(lines));
             yield return Banner("the kick with a message", "HT kick kicked " + t.FirstName + ": t2 pc kick", since);
-            yield return Heard("info.kicked for the PC", "kicked", $"{t.FirstName}|script {Kick}|t2 pc kick|pc|{t.Pc}");
+            yield return Heard("hosttools.kicked for the PC", "kicked", $"{t.FirstName}|script {Kick}|t2 pc kick|pc|{t.Pc}");
         }
 
         // Each step before this one has seen the PC leave.
@@ -298,7 +297,7 @@ namespace HostToolsScriptTest
             Note(t, First());
             yield return Ready(t);
             yield return Ask(Read, "read");
-            Expect("[bridge] info.pc is the same number as before", Read, "pc " + t.FirstId, t.Pc + "|true");
+            Expect("[bridge] hosttools.pc is the same number as before", Read, "pc " + t.FirstId, t.Pc + "|true");
         }
 
         private IEnumerator SilentKick(TwoPcState t)
@@ -320,7 +319,7 @@ namespace HostToolsScriptTest
             var lines = Audit(mark);
             Bridge("the audit line: kick pc by script " + Kick, lines.Any(a => a.Action == "kick pc" && a.Actor == "script " + Kick && a.Reason == "t2 silent kick"), Lines(lines));
             yield return Banner("the kick without a message", "HT kick kicked " + t.FirstName + ": t2 silent kick", since);
-            yield return Heard("info.kicked", "kicked", $"{t.FirstName}|script {Kick}|t2 silent kick|pc|{t.Pc}");
+            yield return Heard("hosttools.kicked", "kicked", $"{t.FirstName}|script {Kick}|t2 silent kick|pc|{t.Pc}");
         }
 
         private IEnumerator BanStep(TwoPcState t)
@@ -338,7 +337,7 @@ namespace HostToolsScriptTest
             var lines = Audit(mark);
             Bridge("the audit line: ban by script " + Ban, lines.Any(a => a.Action == "ban" && a.Actor == "script " + Ban && a.Reason == "t2 ban"), Lines(lines));
             yield return Banner("the ban", "HT ban banned " + t.FirstName + ": t2 ban", since);
-            yield return Heard("info.banned", "banned", $"{t.FirstName}|script {Ban}|t2 ban|nil|{t.Pc}");
+            yield return Heard("hosttools.banned", "banned", $"{t.FirstName}|script {Ban}|t2 ban|nil|{t.Pc}");
             if (_abort) yield break;
 
             yield return Await(() => Remotes().Count > 0 || Audit(mark).Any(a => a.Action == "refused banned"), 200f, o);

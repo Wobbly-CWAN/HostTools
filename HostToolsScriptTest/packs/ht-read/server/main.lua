@@ -1,71 +1,59 @@
-local report = use("httest.report", 1)
-local info = use("hosttools.info", 1)
-local emotes = use("hosttools.emotes", 1)
+local report = use("httest.report")
+local hosttools = use("hosttools")
 
--- "key=a|b": the first two values a call returns.
+-- "key=a|b": the first two values.
 local function say(key, a, b) report.say(key .. "=" .. tostring(a) .. "|" .. tostring(b)) end
 
 local tasks = {}
 
 function tasks.read()
-  say("version", info.version())
-  say("active", info.active())
-  say("max_players", info.max_players())
-  say("player_count", info.player_count())
-  say("ban_count", info.ban_count())
-  say("cheats_allowed", info.cheats_allowed())
+  say("active", hosttools.is_active)
+  say("max_players", hosttools.max_players)
   for _, p in ipairs(players.all()) do
     local id = tostring(p.id)
-    say("is_staff " .. id, info.is_staff(p))
-    say("on_host_pc " .. id, info.on_host_pc(p))
-    say("is_guest " .. id, info.is_guest(p))
-    say("pc " .. id, info.pc(p))
-    say("platform " .. id, info.platform(p))
-    say("is_banned " .. id, info.is_banned(p))
-    say("leaving " .. id, info.leaving(p))
+    say("is_staff " .. id, hosttools.is_staff(p))
+    say("is_guest " .. id, hosttools.is_guest(p))
+    say("pc " .. id, hosttools.pc(p))
+    say("platform " .. id, hosttools.platform(p))
     -- The list's entries have to arrive as player handles: ask each for its id and pass it back to a call.
-    local list = info.same_pc(p)
+    local list = hosttools.same_pc(p)
     local ids = {}
-    for i, q in ipairs(list) do ids[i] = tostring(q.id) .. ":" .. tostring((info.on_host_pc(q))) end
+    for i, q in ipairs(list) do ids[i] = tostring(q.id) .. ":" .. tostring((hosttools.is_staff(q))) end
     say("same_pc " .. id, #list, table.concat(ids, ";"))
   end
 end
 
-function tasks.keys()
-  local keys, why = emotes.keys()
-  if keys then say("keys", #keys, table.concat(keys, "\t")) else say("keys", keys, why) end
-  say("thumbs_up", emotes.thumbs_up())
-  say("thumbs_down", emotes.thumbs_down())
+function tasks.thumbs()
+  say("thumbs_up", hosttools.thumbs_up)
+  say("thumbs_down", hosttools.thumbs_down)
 end
 
-function tasks.names()
-  for name in pairs(info) do report.say("fn hosttools.info." .. name) end
-  for name in pairs(emotes) do report.say("fn hosttools.emotes." .. name) end
-  -- Events can't be listed from a script: each listed one must be taken, and an unknown one refused.
-  local function none() end
-  for _, name in ipairs({ "hosttools.info.kicked", "hosttools.info.banned", "hosttools.emotes.played" }) do
-    local ok, token = pcall(events.on, name, none)
-    say("event " .. name, ok)
-    if ok then events.off(token) end
+-- A module can't be listed from a script, so the test names what to look up: "names a b c".
+function tasks.names(list)
+  for name in string.gmatch(list, "%S+") do
+    local ok, value = pcall(function() return hosttools[name] end)
+    say("name " .. name, ok, ok and type(value))
   end
-  say("event nosuch", (pcall(events.on, "hosttools.info.nosuch", none)))
 end
 
-addons.register{ id = "main", start = function()
-  events.on("hosttools.emotes.played", function(p, key) report.say("played=" .. tostring(p.id) .. "|" .. tostring(key)) end)
-  local function action(name)
-    events.on("hosttools.info." .. name, function(t)
-      report.say(name .. "=" .. tostring(t.name) .. "|" .. tostring(t.by) .. "|" .. tostring(t.reason)
-        .. "|" .. tostring(t.scope) .. "|" .. tostring(t.pc))
-    end)
-  end
-  action("kicked")
-  action("banned")
-  timer.every(0.25, function()
-    local t = report.task()
-    if not t or not tasks[t] then return end
-    local ok, err = pcall(tasks[t])
-    if not ok then report.say("error=" .. tostring(err)) end
-    report.say("done=" .. t)
+hosttools.emoted:connect(function(p, emote) report.say("played=" .. tostring(p.id) .. "|" .. tostring(emote)) end)
+
+local function action(name)
+  hosttools[name]:connect(function(t)
+    report.say(name .. "=" .. tostring(t.name) .. "|" .. tostring(t.by) .. "|" .. tostring(t.reason)
+      .. "|" .. tostring(t.scope) .. "|" .. tostring(t.pc))
   end)
-end }
+end
+action("kicked")
+action("banned")
+
+task.every(0.25, function()
+  local t = report.task()
+  if not t then return end
+  -- "name", or "name words".
+  local name, rest = string.match(t, "^(%S+)%s*(.*)$")
+  if not tasks[name] then return end
+  local ok, err = pcall(tasks[name], rest)
+  if not ok then report.say("error=" .. tostring(err)) end
+  report.say("done=" .. t)
+end)

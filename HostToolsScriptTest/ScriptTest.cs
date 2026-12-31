@@ -1,6 +1,6 @@
 // HostToolsScriptTest: in-game test of Host Tools' script calls, with WobblyScript and test packs. Never released.
 // It writes its packs into CWAN/scripts/, approves their permissions in WobblyScript's config, hosts from the Custom Game
-// window and has the packs call the four modules. Everything it changes is put back. Three runs:
+// window and has the packs call Host Tools' module. Everything it changes is put back. Three runs:
 //   one PC, Steam (T1): direct IP on this PC only (SafeHost: no lobby), a split-screen player. Only the host's own players
 //     are ever in the game, so no kick or ban can succeed.
 //   two PCs, Steam (T2, NetRole = host): direct IP on one LAN address, another PC without mods joins (TwoPc.cs).
@@ -289,14 +289,14 @@ namespace HostToolsScriptTest
             KeepFile(Path.Combine(folder, "audit.log"), stamp);
 
             Set(_hostTools, "Dev", "TreatEveryHostAsCustom", false);
-            Set(_hostTools, "Rules", "CheatsAllowed", true);
 
             if (!WritePacks()) return false;
-            // WobblyScript's config, through BepInEx's own API: the packs to host, and the host's yes to two of them.
+            // WobblyScript's config, through BepInEx's own API: the packs to host, and the host's yes to all but one.
             Set(_scripts, "Host", "Packs", Hosted);
             Approve(Kick, "hosttools.kick", true);
             Approve(CmdPack, "hosttools.kick", true);
             Approve(NoGrant, "hosttools.kick", false);
+            Approve(NoGrant, "hosttools.ban", false);
             Approve(Ban, "hosttools.ban", true);
             return true;
         }
@@ -429,41 +429,32 @@ namespace HostToolsScriptTest
         {
             var said = new StringBuilder();
             yield return Console("ws modules", said);
-            foreach (var line in new[]
-            {
-                "hosttools.info 1.0, Host Tools", "hosttools.emotes 1.0, Host Tools",
-                "hosttools.kick 1.0, Host Tools, grant hosttools.kick", "hosttools.ban 1.0, Host Tools, grant hosttools.ban",
-            })
-                Check("S0 'ws modules' lists " + line, said.ToString().Contains(line), said.ToString());
+            var surface = ScriptSurface.Module;
+            var line = $"{surface.Name} {surface.Major}.{surface.Minor}, Host Tools";
+            Check("S0 'ws modules' lists " + line, said.ToString().Contains(line), said.ToString());
             var unknown = Enum.GetNames(typeof(HostTools.Api.Result)).Except(ApiResults.Names).ToList();
             Check("S0 every Api.Result is one the offline rules test lists", unknown.Count == 0, string.Join(", ", unknown));
             said = new StringBuilder();
             yield return Console("ws list", said);
             var list = said.ToString();
-            foreach (var pack in new[] { Read, Kick, CmdPack, Ban })
+            foreach (var pack in Packs)
                 Check("S0 " + pack + " is running", list.Contains(pack + " Running"), list);
         }
 
-        // Each module's table as a pack sees it, and its events, against the one list the code registers from.
+        // Each name of the one list the code registers from, as a pack finds it.
         private IEnumerator Names()
         {
-            yield return Ask(Read, "names");
-            yield return Ask(Kick, "names");
-            yield return Ask(Ban, "names");
-            foreach (var (pack, surface) in new[]
+            var surface = ScriptSurface.Module;
+            var all = surface.Functions.Concat(surface.Facts).Concat(surface.Events).ToList();
+            yield return Ask(Read, "names " + string.Join(" ", all.Concat(new[] { "nosuch" })));
+            foreach (var name in all)
             {
-                (Read, ScriptSurface.Info), (Read, ScriptSurface.Emotes), (Kick, ScriptSurface.Kick), (Ban, ScriptSurface.Ban),
-            })
-            {
-                string prefix = "fn " + surface.Name + ".";
-                var got = Report.Lines(pack).Where(l => l.StartsWith(prefix, StringComparison.Ordinal)).Select(l => l.Substring(prefix.Length))
-                    .Distinct().OrderBy(n => n, StringComparer.Ordinal).ToList();
-                var want = surface.Functions.OrderBy(n => n, StringComparer.Ordinal).ToList();
-                Check("S0 the functions of " + surface.Name + " are ScriptSurface's", got.SequenceEqual(want), string.Join(", ", got));
-                foreach (var e in surface.Events)
-                    Expect("S0 a pack can listen to " + surface.Name + "." + e, Read, "event " + surface.Name + "." + e, "true|nil");
+                var got = Report.Value(Read, "name " + name) ?? "(nothing)";
+                bool function = surface.Functions.Contains(name), found = got.StartsWith("true|", StringComparison.Ordinal);
+                Check("S0 a pack finds " + surface.Name + "." + name, found && function == (got == "true|function"), got);
             }
-            Expect("S0 an event that isn't there is refused", Read, "event nosuch", "false|nil");
+            var none = Report.Value(Read, "name nosuch") ?? "(nothing)";
+            Check("S0 a name that isn't there is refused", none.StartsWith("false|", StringComparison.Ordinal), none);
         }
 
         // Notes every 10 s under 20 fps (as HostToolsNetTest): there the game's clock runs slower than the wall clock, so prompts
@@ -491,50 +482,34 @@ namespace HostToolsScriptTest
 
         private IEnumerator Reads()
         {
-            yield return ReadAll("first", true, 0);
-
-            var cheats = _hostTools["Rules", "CheatsAllowed"] as ConfigEntry<bool>;
-            cheats.Value = false;
-            yield return ReadAll("cheats off", false, 0);
-            cheats.Value = true;
+            yield return ReadAll();
 
             var r = HostTools.Api.Ban("DirectIp", _testId, "HT test", "t1 ban by ID", "scripttest");
             Check("S1 a test ban by ID is taken", r == HostTools.Api.Result.Done, r.ToString());
             yield return Wait(1f);
-            Expect("S1 the pack hears hosttools.info.banned (no PC for someone who isn't here)", Read, "banned",
+            Expect("S1 the pack hears hosttools.banned (no PC for someone who isn't here)", Read, "banned",
                 "HT test|scripttest|t1 ban by ID|nil|nil");
-            yield return ReadAll("with a ban", true, 0);
             HostTools.Api.Unban("DirectIp", _testId, "scripttest");
         }
 
-        private IEnumerator ReadAll(string when, bool cheats, int leaving)
+        private IEnumerator ReadAll()
         {
             yield return Ask(Read, "read");
-            string at = "S1 (" + when + ") ";
-            var flags = BindingFlags.NonPublic | BindingFlags.Static;
-            var assembly = typeof(HostTools.Api).Assembly;
-            var cap = assembly.GetType("HostTools.Cap").GetMethod("CurrentCap", flags).Invoke(null, null);
-            var bans = assembly.GetType("HostTools.BanStore").GetProperty("Count", flags).GetValue(null);
-            Expect(at + "version", Read, "version", "1|0");
-            Expect(at + "active", Read, "active", "true|nil");
-            Expect(at + "max_players", Read, "max_players", cap + "|nil");
-            Expect(at + "player_count", Read, "player_count", UnitySingleton<GameInstance>.Instance.GetPlayerControllers().Count + "|nil");
-            Expect(at + "ban_count", Read, "ban_count", bans + "|nil");
-            Expect(at + "cheats_allowed", Read, "cheats_allowed", (cheats ? "true" : "false") + "|nil");
+            var cap = typeof(HostTools.Api).Assembly.GetType("HostTools.Cap")
+                .GetMethod("CurrentCap", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, null);
+            Expect("S1 is_active", Read, "active", "true|nil");
+            Expect("S1 max_players", Read, "max_players", cap + "|nil");
             var samePc = "2|" + Id(Local(0)) + ":true;" + Id(Local(1)) + ":true";
             for (int i = 0; i < 2; i++)
             {
                 var p = Local(i);
-                string id = Id(p), who = at + "player " + (i + 1) + " ";
+                string id = Id(p), who = "S1 player " + (i + 1) + " ";
                 var platform = ModPlatformId.From(p.Platform, p.PlatformId);
                 Expect(who + "is staff", Read, "is_staff " + id, "true|nil");
-                Expect(who + "is on the host's PC", Read, "on_host_pc " + id, "true|nil");
                 Expect(who + "guest", Read, "is_guest " + id, (i > 0 ? "true" : "false") + "|nil");
                 Expect(who + "PC is 0", Read, "pc " + id, "0|true");
                 Expect(who + "platform", Read, "platform " + id,
                     (platform.Known ? new[] { "", "Steam", "Epic", "DirectIp" }[(int)platform.Platform] : "") + "|nil");
-                Expect(who + "isn't banned", Read, "is_banned " + id, "false|nil");
-                Expect(who + "isn't leaving", Read, "leaving " + id, "false|nil");
                 Expect(who + "same_pc: both local players, as player handles, first player first", Read, "same_pc " + id, samePc);
             }
         }
@@ -550,15 +525,15 @@ namespace HostToolsScriptTest
             for (int i = 0; i < 2; i++)
             {
                 string id = Id(Local(i));
-                Expect($"S2 kick.can refuses the host's player {i + 1}", Kick, "can " + id, "false|host|nil");
-                Expect($"S2 kick.kick refuses the host's player {i + 1}", Kick, "kick " + id, "false|host|nil");
+                Expect($"S2 can_kick refuses the host's player {i + 1}", Kick, "can " + id, "false|host|nil");
+                Expect($"S2 kick refuses the host's player {i + 1}", Kick, "kick " + id, "false|host|nil");
             }
             yield return Ask(Ban, "refuse");
             for (int i = 0; i < 2; i++)
             {
                 string id = Id(Local(i));
-                Expect($"S2 ban.can refuses the host's player {i + 1}", Ban, "can " + id, "false|host|nil");
-                Expect($"S2 ban.ban refuses the host's player {i + 1}", Ban, "ban " + id, "false|host|nil");
+                Expect($"S2 can_ban refuses the host's player {i + 1}", Ban, "can " + id, "false|host|nil");
+                Expect($"S2 ban refuses the host's player {i + 1}", Ban, "ban " + id, "false|host|nil");
                 Check($"S2 the host's player {i + 1} isn't banned", !HostTools.Api.IsBanned(Local(i)));
             }
             Check("S2 the refused bans store nothing", Equals(store.GetValue(null), bans), $"{bans} -> {store.GetValue(null)}");
@@ -566,7 +541,7 @@ namespace HostToolsScriptTest
             {
                 ("long_reason", "reason is too long (max 200)"), ("long_message", "message is too long (max 200)"),
                 ("bad_scope", "scope must be \"player\" or \"pc\""), ("bad_text", "reason must be a string"),
-                ("colon", "call it with '.', not ':'"),
+                ("colon", "call it with '.' like hosttools.can_kick(...)"),
             })
             {
                 var got = Report.Value(Kick, key);
@@ -579,18 +554,16 @@ namespace HostToolsScriptTest
 
         private IEnumerator Permissions()
         {
-            var said = new StringBuilder();
-            yield return Console("ws list", said);
-            var list = said.ToString();
-            Check("S3 the unapproved pack isn't running and says why",
-                !list.Contains(NoGrant + " Running") && list.Contains("needs your OK: " + KickLabel) && Report.Lines(NoGrant).Count == 0, list);
+            var audit = Newest();
+            yield return Ask(NoGrant, "refused");
+            foreach (var call in new[] { "kick", "can_kick", "ban", "can_ban" })
+                Expect("S3 without the host's yes " + call + " is not allowed", NoGrant, call, "false|not allowed");
+            Check("S3 nothing was done for the unapproved pack", Newest() == audit, Newest());
             var approval = Approval(Kick, "hosttools.kick");
             approval.Value = false;
             yield return Wait(0.5f);
             yield return Ask(Kick, "probe");
-            var got = Report.Value(Kick, "probe");
-            Check("S3 the permission taken back mid-game: the next call errors",
-                got != null && got.StartsWith("false|", StringComparison.Ordinal) && got.Contains("the host took back the permission"), got ?? "(nothing)");
+            Expect("S3 the permission taken back mid-game: the next call is not allowed", Kick, "probe", "true|false|not allowed");
             approval.Value = true;
             yield return Wait(0.5f);
             yield return Ask(Kick, "probe");
@@ -618,14 +591,13 @@ namespace HostToolsScriptTest
 
         private IEnumerator EmoteRpc()
         {
-            yield return Ask(Read, "keys");
-            var said = Report.Value(Read, "keys") ?? "";
-            int bar = said.IndexOf('|');
-            _keys = bar > 0 && said.Substring(0, bar) != "nil" ? said.Substring(bar + 1).Split('\t').ToList() : new List<string>();
-            Check("S5 emotes.keys() lists the game's emotes", _keys.Count > 0, said);
+            yield return Ask(Read, "thumbs");
+            _keys = typeof(HostTools.Api).Assembly.GetType("HostTools.Scripting.Emotes")
+                ?.GetMethod("Keys", BindingFlags.NonPublic | BindingFlags.Static)?.Invoke(null, null) as List<string> ?? new List<string>();
+            Check("S5 Host Tools reads the game's emotes", _keys.Count > 0, _keys.Count.ToString());
             Info("S5 keys: " + string.Join(" | ", _keys));
-            Expect("S5 thumbs_up() is the wheel's thumbs up", Read, "thumbs_up", "Thumbs Up|nil");
-            Expect("S5 thumbs_down() is the wheel's thumbs down", Read, "thumbs_down", "Thumbs Down|nil");
+            Expect("S5 thumbs_up is the wheel's thumbs up", Read, "thumbs_up", "Thumbs Up|nil");
+            Expect("S5 thumbs_down is the wheel's thumbs down", Read, "thumbs_down", "Thumbs Down|nil");
             if (_keys.Count == 0) yield break;
 
             var second = Local(1);
