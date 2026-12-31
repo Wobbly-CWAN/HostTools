@@ -32,7 +32,7 @@ The permissions are `hosttools.kick`, "Kick joined players (they can come back)"
 
 Read a value such as `hosttools.max_players` without brackets, and call a function with `.`, not `:`. A call marked `host` changes nothing that anyone sees. An argument of the wrong type, a text over its limit, and a handle of a player who has left are script errors, as with WobblyScript's own calls: check `player.is_valid` when the player may have gone.
 
-Where an entry says "read from code", no game run has shown that part yet. The same holds for the reasons other than `host` and `too soon`, and for `hosttools.platform` answering `Steam` or `Epic`: those are checked offline or read from code.
+The game runs behind this page were made with Host Tools 0.3.0 and WobblyScript 1.0, where these calls had other names. Host Tools 0.4.0's calls haven't run in a game yet. Where an entry says "read from code", no run has shown that part with 0.3.0 either. The same holds for the answer `not allowed`, for the reasons other than `host` and `too soon`, and for `hosttools.platform` answering `Steam` or `Epic`.
 
 ## hosttools 1
 
