@@ -1,8 +1,37 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (unreleased)
 
+Needs ModdingToolkit 0.6.0. WobblyScript is optional.
 - The default announcement is now "Welcome to the game." If you already have a settings file, it keeps the message it has.
+- Script calls are one module, `hosttools`, instead of four. They need WobblyScript 1.2.0 or newer. With an older one Host Tools works as before, without script calls, and its window says so. Packs written for 0.3.0 need an update (see below).
+- Without the host's permission, a kick or ban by a script answers "not allowed". The pack itself runs.
+
+### Changed or removed script calls
+
+- The reasons a call gives are now words with spaces: `not the host`, `not a custom game`, `player left`, `no platform id`, `already banned` and `too soon` (before: `not_host`, `not_custom_game`, `no_player`, `no_platform_id`, `already_banned` and `rate`).
+- `hosttools.info.version` is gone. A pack's manifest says which version it uses.
+- `hosttools.info.active` is now `hosttools.is_active`, a value without brackets.
+- `hosttools.info.max_players` is now `hosttools.max_players`, a value without brackets.
+- `hosttools.info.is_staff` is now `hosttools.is_staff`.
+- `hosttools.info.is_guest` is now `hosttools.is_guest`.
+- `hosttools.info.same_pc` is now `hosttools.same_pc`.
+- `hosttools.info.pc` is now `hosttools.pc`.
+- `hosttools.info.platform` is now `hosttools.platform`.
+- `hosttools.info.on_host_pc` is gone. Use `player.is_on_host_pc`.
+- `hosttools.info.player_count` is gone. Use `#players.all()`.
+- `hosttools.info.leaving` is gone. `hosttools.can_kick` answers it.
+- `hosttools.info.is_banned`, `hosttools.info.ban_count` and `hosttools.info.cheats_allowed` are gone.
+- `event hosttools.info.kicked` is now the event `hosttools.kicked`.
+- `event hosttools.info.banned` is now the event `hosttools.banned`.
+- `event hosttools.emotes.played` is now the event `hosttools.emoted`.
+- `hosttools.emotes.thumbs_up` is now `hosttools.thumbs_up`, a value without brackets.
+- `hosttools.emotes.thumbs_down` is now `hosttools.thumbs_down`, a value without brackets.
+- `hosttools.emotes.keys` is gone.
+- `hosttools.kick.kick` is now `hosttools.kick`.
+- `hosttools.kick.can` is now `hosttools.can_kick`.
+- `hosttools.ban.ban` is now `hosttools.ban`.
+- `hosttools.ban.can` is now `hosttools.can_ban`.
 
 ## 0.3.0 (2026-12-30)
 
