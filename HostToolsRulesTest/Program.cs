@@ -18,7 +18,7 @@ namespace HostToolsRulesTest
         {
             R1CheckOrder();
             R2Of();
-            R3Words();
+            WD1Words();
             R4KickGap();
             R5KickWindow();
             R6RefusalsDontCount();
@@ -65,11 +65,11 @@ namespace HostToolsRulesTest
             Check("R2 an unknown result is failed", ScriptRules.Of("SomethingNew") == Why.Failed && ScriptRules.Of(null) == Why.Failed);
         }
 
-        private static void R3Words()
+        private static void WD1Words()
         {
-            var want = "ok not_host not_custom_game no_player host staff leaving no_platform_id already_banned unavailable rate failed";
-            var got = string.Join(" ", Enum.GetValues(typeof(Why)).Cast<Why>().Select(ScriptRules.Word));
-            Check("R3 the words", got == want, got);
+            var want = "ok, not the host, not a custom game, player left, host, staff, leaving, no platform id, already banned, unavailable, too soon, failed";
+            var got = string.Join(", ", Enum.GetValues(typeof(Why)).Cast<Why>().Select(ScriptRules.Word));
+            Check("WD1 the words", got == want && !got.Contains('_'), got);
         }
 
         private static void R4KickGap()

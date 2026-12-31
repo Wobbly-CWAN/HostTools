@@ -23,16 +23,16 @@ namespace HostTools.Scripting
         {
             switch (why)
             {
-                case Why.NotHost: return "not_host";
-                case Why.NotCustomGame: return "not_custom_game";
-                case Why.NoPlayer: return "no_player";
+                case Why.NotHost: return "not the host";
+                case Why.NotCustomGame: return "not a custom game";
+                case Why.NoPlayer: return "player left";
                 case Why.Host: return "host";
                 case Why.Staff: return "staff";
                 case Why.Leaving: return "leaving";
-                case Why.NoPlatformId: return "no_platform_id";
-                case Why.AlreadyBanned: return "already_banned";
+                case Why.NoPlatformId: return "no platform id";
+                case Why.AlreadyBanned: return "already banned";
                 case Why.Unavailable: return "unavailable";
-                case Why.Rate: return "rate";
+                case Why.Rate: return "too soon";
                 case Why.Failed: return "failed";
                 default: return "ok";
             }
