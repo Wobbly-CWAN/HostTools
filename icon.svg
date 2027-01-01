@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Host Tools: the host with a crown, two players beside them. Original artwork, Wobbly-CWAN. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FDA44E"/>
+      <stop offset="1" stop-color="#EA580C"/>
+    </linearGradient>
+    <clipPath id="frame">
+      <rect x="8" y="8" width="240" height="240" rx="48"/>
+    </clipPath>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="48" fill="url(#bg)"/>
+  <g clip-path="url(#frame)" stroke="#3B1508" stroke-width="9" stroke-linejoin="round">
+    <!-- left player -->
+    <path d="M14 262 V214 A42 42 0 0 1 98 214 V262 Z" fill="#4ADE80"/>
+    <circle cx="56" cy="142" r="32" fill="#4ADE80"/>
+    <!-- right player -->
+    <path d="M158 262 V214 A42 42 0 0 1 242 214 V262 Z" fill="#F472B6"/>
+    <circle cx="200" cy="142" r="32" fill="#F472B6"/>
+    <!-- host -->
+    <path d="M70 262 V216 A58 58 0 0 1 186 216 V262 Z" fill="#38BDF8"/>
+    <circle cx="128" cy="126" r="45" fill="#38BDF8"/>
+  </g>
+  <!-- eyes -->
+  <g fill="#3B1508">
+    <circle cx="44" cy="142" r="5.5"/><circle cx="64" cy="142" r="5.5"/>
+    <circle cx="192" cy="142" r="5.5"/><circle cx="212" cy="142" r="5.5"/>
+    <circle cx="112" cy="128" r="7.5"/><circle cx="144" cy="128" r="7.5"/>
+  </g>
+  <!-- crown -->
+  <path d="M84 94 L76 38 L104 60 L128 26 L152 60 L180 38 L172 94 Z" fill="#FFD23F" stroke="#3B1508" stroke-width="9" stroke-linejoin="round"/>
+  <circle cx="128" cy="74" r="8" fill="#EF4444"/>
+  <!-- frame outline on top -->
+  <rect x="8" y="8" width="240" height="240" rx="48" fill="none" stroke="#3B1508" stroke-width="10"/>
+</svg>
