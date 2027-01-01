@@ -137,7 +137,7 @@ All under `BepInEx/config/`:
 
 ## PC Game Pass
 
-A Game Pass host uses the `HostTools-IL2CPP` zip from the releases page, with BepInEx 6 (IL2CPP) and ModdingToolkit's `ModdingToolkit-IL2CPP` zip. It isn't in CKAN yet. A Game Pass player who only joins needs nothing, as on any exe.
+A Game Pass host installs Host Tools with CWAN. To unzip by hand, use the `HostTools-IL2CPP` zip from the releases page, with BepInEx 6 (IL2CPP) and ModdingToolkit's `ModdingToolkit-IL2CPP` zip. A Game Pass player who only joins needs nothing, as on any exe.
 
 | Feature | On a Game Pass host |
 |---|---|
