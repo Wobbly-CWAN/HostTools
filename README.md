@@ -27,7 +27,7 @@ Everything here applies only in a **custom game**: an online game started from t
 
 ## Starting a custom game
 
-On the main menu, open **World** and press **Custom Game** (under Host Online's options). Host Tools' section has:
+On the main menu, open **Play World** and press **Custom Game** (under Host Online's options). Host Tools' section has:
 - **Max players:** 2 to 16, split-screen players included. Players without mods can join: tested with PCs on Crossplay and Game Pass. Consoles are not tested with a Crossplay host.
 - **Lobby name:** the name in the game's server browser (empty: your name, as the game does).
 - **Friends only:** the game's own option. On Crossplay and PC Game Pass, Friends only hides the lobby from the server list. Someone who has the invite code can still join.
