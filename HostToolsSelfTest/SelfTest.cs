@@ -104,6 +104,7 @@ namespace HostToolsSelfTest
             yield return Guard("the Server window", WindowChecks());
             yield return Guard("announcement", AnnounceCheck());
             yield return Guard("time and weather locks", LockChecks());
+            yield return Guard("locks in the empty world", EmptyWorldLocks());
             yield return Guard("leaving releases the joins hold", LeaveChecks(hn));
             yield return Guard("the plain Host button stays vanilla", VanillaChecks(slot));
 
@@ -772,6 +773,84 @@ namespace HostToolsSelfTest
             Edition.SetWeather(w, start);
             Check("and the weather change again", Edition.WeatherIndex(w) == start, $"{before} -> {Edition.WeatherIndex(w)}");
             Check("lock and unlock are audited", HostTools.Api.ReadAudit(6).Count(x => x.Action.StartsWith("lock ") || x.Action.StartsWith("unlock ")) >= 4);
+        }
+
+        // ---------------------------------------------------------------- locks away from the island
+
+        private const WorldKind EmptyKind = (WorldKind)7;   // WorldKind.Empty by number: the test builds on older toolkits
+
+        private IEnumerator EmptyWorldLocks()
+        {
+            // By name, so the test still builds on toolkits without the empty world.
+            var empty = typeof(ModWorld).Assembly.GetType("ModdingToolkit.ModEmptyWorld");
+            if (empty == null) { Skip("locks in the empty world", "this toolkit has no empty world"); yield break; }
+            var d = DayNightCycle.Instance;
+            var w = UnitySingleton<WeatherSystem>.Instance;
+            if (!d || !w) { Check("the island has a clock and weather", false); yield break; }
+            var method = typeof(HostTools.Api).Assembly.GetType("HostTools.WorldLocks")?.GetMethod("WeatherNames", BindingFlags.NonPublic | BindingFlags.Static);
+            var names = method?.Invoke(null, null) as List<string>;
+            const int pick = 2;   // Light Rain
+            if (names == null || names.Count <= pick) { Check("the island's weather names", false, names == null ? "none" : string.Join(", ", names)); yield break; }
+            var weatherEntry = _cfg["World", "LockedWeather"] as ConfigEntry<string>;
+            if (weatherEntry == null) { Check("Host Tools has the setting World.LockedWeather", false); yield break; }
+
+            _savedHour ??= HostToolsSetting<float>("World", "LockedHour");
+            _savedWeather ??= HostToolsSetting<string>("World", "LockedWeather");
+            Cmd("lock time 21");
+            Cmd("lock weather " + pick);
+            yield return Wait(2f);
+            Check($"on the island: weather {pick} ({names[pick]}) and 21:00 are held",
+                Edition.WeatherIndex(w) == pick && Mathf.Abs(Mathf.DeltaAngle(d.GetTimeOfDay(), 225f)) < 1f && d.GetSpeed() == 0f,
+                $"weather {Edition.WeatherIndex(w)}, time {d.GetTimeOfDay():F1}, speed {d.GetSpeed()}");
+
+            var o = new Outcome();
+            if (!Trip(empty, "Go")) yield break;
+            yield return Until(() => ModWorld.Kind == EmptyKind, 90f, o);
+            if (!o.Ok) { Check("the empty world loads", false, $"90 s; world {ModWorld.Kind}"); yield break; }
+            yield return Wait(3f);
+            d = DayNightCycle.Instance;
+            w = UnitySingleton<WeatherSystem>.Instance;
+            if (!d || !w) { Check("the empty world has a clock and weather", false); yield break; }
+            Check("E1 the island's weather lock doesn't act in the empty world", Edition.WeatherIndex(w) == 0, $"weather {Edition.WeatherIndex(w)}");
+            Check("E2 the empty world's clock stays stopped at noon", d.GetSpeed() == 0f && Mathf.Abs(Mathf.DeltaAngle(d.GetTimeOfDay(), 90f)) < 1f,
+                $"time {d.GetTimeOfDay():F1}, speed {d.GetSpeed()}");
+
+            Cmd("lock time off");
+            Cmd("lock weather off");
+            weatherEntry.Value = "";   // not through Set: Restore puts _savedWeather back
+            yield return Answers("lock time", "on the island");
+            yield return Answers("lock weather", "on the island");
+            Check("E3 the time lock keeps the locked hour, not the empty world's", Mathf.Abs(HostToolsSetting<float>("World", "LockedHour") - 21f) < 0.01f,
+                $"{HostToolsSetting<float>("World", "LockedHour")}");
+            yield return Wait(1.5f);
+            Check("E4 the weather lock takes no weather from the empty world", string.IsNullOrEmpty(weatherEntry.Value), $"'{weatherEntry.Value}'");
+            yield return Answers("players", "1 of");
+            yield return Answers("announce empty world", "Announced");
+
+            if (!Trip(empty, "Leave")) yield break;
+            yield return Until(() => ModWorld.Kind == WorldKind.Island && LocalPc(0) != null && LocalPc(0).GetPlayerCharacter() != null, 120f, o);
+            if (!o.Ok) { Check("back on the island from the empty world", false, $"120 s; world {ModWorld.Kind}"); yield break; }
+            yield return Wait(3f);
+            d = DayNightCycle.Instance;
+            w = UnitySingleton<WeatherSystem>.Instance;
+            if (!d || !w) { Check("the island has a clock and weather again", false); yield break; }
+            Check("E5 back on the island, the lock takes the island's own weather", weatherEntry.Value == names[pick] && Edition.WeatherIndex(w) == pick,
+                $"'{weatherEntry.Value}', weather {Edition.WeatherIndex(w)}");
+            Check("E6 and holds the locked hour", Mathf.Abs(Mathf.DeltaAngle(d.GetTimeOfDay(), 225f)) < 1f && d.GetSpeed() == 0f,
+                $"time {d.GetTimeOfDay():F1}, speed {d.GetSpeed()}");
+            Cmd("lock time off");
+            Cmd("lock weather off");
+            yield return Wait(1.5f);
+            Check("E7 unlocking lets the island's clock run again", d.GetSpeed() > 0f, $"speed {d.GetSpeed()}");
+        }
+
+        // ModEmptyWorld.Go or Leave; a trip that doesn't start is one FAIL with the toolkit's reason.
+        private bool Trip(Type empty, string name)
+        {
+            var trip = empty.GetMethod(name).Invoke(null, new object[] { this });
+            if (trip.GetType().GetProperty("Started").GetValue(trip) is true) return true;
+            Check($"the trip starts ({name})", false, trip.GetType().GetProperty("Reason")?.GetValue(trip) as string);
+            return false;
         }
 
         // ---------------------------------------------------------------- leaving

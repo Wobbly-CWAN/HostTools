@@ -54,7 +54,7 @@ Press **F8** for the Server window (`Keys.ServerWindow` in the config), or press
 | Rules | Trips for staff only, the phone-box wait |
 | Log | The newest 30 actions |
 
-Kick is the host's choice of scope. For a split-screen guest on another PC, **kick (only that guest)** takes just them (the rest of the PC stays and the guest can join again); **kick whole PC** takes everyone on it, which is the option for bad behaviour, since a guest shares the PC's connection and IP. A PC's first player can't leave alone, so for them both scopes take the whole PC. Ban always acts on the whole PC (guests share its ID). Kicked players see the game's "kicked" message and can join again; banned players are refused when they try. A ban covers one platform ID on one exe: on the Steam exe it's the Steam ID, on the Crossplay exe every player (Steam players too) has an Epic ID, and on direct IP it's the IP address. So a ban made on one exe doesn't carry over to the other.
+Kick is the host's choice of scope. For a split-screen guest on another PC, **kick (only that guest)** takes only them (the rest of the PC stays and the guest can join again); **kick whole PC** takes everyone on it, which is the option for bad behaviour, since a guest shares the PC's connection and IP. A PC's first player can't leave alone, so for them both scopes take the whole PC. Ban always acts on the whole PC (guests share its ID). Kicked players see the game's "kicked" message and can join again; banned players are refused when they try. A ban covers one platform ID on one exe: on the Steam exe it's the Steam ID, on the Crossplay exe every player (Steam players too) has an Epic ID, and on direct IP it's the IP address. So a ban made on one exe doesn't carry over to the other.
 
 **Staff** for now means the players on the host's PC. A staff list comes in 1.1.
 
@@ -62,7 +62,7 @@ Kick is the host's choice of scope. For a split-screen guest on another PC, **ki
 
 - **Trips for staff only** (off by default): requests from other players to go to Space or the Arcade, or back, are declined. The game's own prompt says "Only the server can access this", and their PC also gets a banner with `Rules.TravelRefusedText`.
 - **Phone box:** a phone box won't spawn a vehicle for another PC's player (only a modded client could ask for that), and each player waits `Rules.PhoneBoxCooldown` seconds (30 by default) between vehicles. The host's own players don't wait. It covers phone boxes only: a player with Cheats Menu can spawn props without waiting, where the host allows spawning.
-- **Time and weather locks:** hold the hour or the weather, also when everyone sleeps.
+- **Time and weather locks:** hold the hour or the weather on the island, also when everyone sleeps. Space, the arcade and other worlds keep their own.
 - **Cheats allowed** (on by default): off, and only the host's first player can turn cheats on or use cheat commands.
 
 ## Script calls
@@ -121,7 +121,7 @@ Open the console with F6. Host Tools' commands run on the host, in a custom game
 | `unban <id>` | Lifts a ban, by ID or by the number from `bans` |
 | `bans` | Lists the bans |
 | `announce <text>` | A banner on every PC now. No text: the configured announcement |
-| `lock time [hour\|off]`, `lock weather [name or number\|off]` | Holds the time (0-24) or the weather; `off` lets it move again. No value: what it is now. `lock` alone lists the weather names |
+| `lock time [hour\|off]`, `lock weather [name or number\|off]` | Holds the time (0-24) or the weather on the island; `off` lets it move again. No value: what it is now (away from the island: what was locked last). `lock` alone lists the weather names |
 | `money <player> N\|+N\|-N` | Sets, gives or takes money for a player on another PC (cheats on). Taking applies at once. A gift waits for that player to accept on their screen (accepting switches achievements off in their save); without ModdingToolkit they can't get gifts |
 
 Examples: `kick 3 "griefing, cars" --say "Please stop, thanks"` and `kickpc 3 griefing`.
@@ -177,7 +177,7 @@ The toolkit version is `ToolkitVersion` in the csproj (now `0.6.0`, from nuget.o
 
 ## Self-test
 
-`HostToolsSelfTest/` is an in-game test that is never released. On one PC it hosts a real online game from the Custom Game window (Host Tools' section sets the cap and friends only, then the game's own slot and character pickers), and checks: the Server window (its tabs, the announcement field), the cap from the config reaches the lobby (the Steam lobby, or the EOS session on the Crossplay exe), the live change, close joins, the game's split-screen number follows and its release after leaving, the ban store and the audit log, an announcement banner, the time and weather locks through a forced `SetMorning` and weather rolls, the Server entry in the Tab menu, the console commands, the policy's rules (a table), the command audit lines, money amounts.
+`HostToolsSelfTest/` is an in-game test that is never released. On one PC it hosts a real online game from the Custom Game window (Host Tools' section sets the cap and friends only, then the game's own slot and character pickers), and checks: the Server window (its tabs, the announcement field), the cap from the config reaches the lobby (the Steam lobby, or the EOS session on the Crossplay exe), the live change, close joins, the game's split-screen number follows and its release after leaving, the ban store and the audit log, an announcement banner, the time and weather locks through a forced `SetMorning` and weather rolls, the Server entry in the Tab menu, the console commands, the policy's rules (a table), the command audit lines, money amounts. With a toolkit that has the empty world, it also takes a trip there and back with the locks. The locks in the arcade and Space are covered by the offline rules test only.
 
 Hosting online needs Steam running on the test PC. It runs on the Windows laptop through the toolkit's laptop runner: copy `local.env.example` to `local.env`, fill it in, then
 

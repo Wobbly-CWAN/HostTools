@@ -13,13 +13,14 @@ namespace HostTools
     /// <c>SetTimeOfDay</c>, including sleeping's <c>SetMorning</c>, whose <c>ApplyStartTimeOfDay</c> then re-applies the locked
     /// hour. The weather lock turns every <c>ServerSetWeatherByIndex</c> into the locked weather, so the automatic change, the
     /// sleep's <c>NextRndWeatherType</c> and the weather machine all keep it. Both are also checked twice a second, which covers a
-    /// newly loaded world and a game version where a patch didn't go in.
+    /// newly loaded world and a game version where a patch didn't go in. Both locks hold on the island only: every other world has
+    /// its own time and weather.
     /// </summary>
     internal static class WorldLocks
     {
         internal static PatchGroup TimePatches, WeatherPatches;
         private static bool _bypass;
-        private static bool _timeHeld;
+        private static int _heldClock;   // the clock the time lock stopped; 0: none
 
         internal static void Init(HostToolsPlugin plugin)
         {
@@ -38,11 +39,12 @@ namespace HostTools
             if (!WeatherPatches.Active) HostToolsPlugin.L.LogWarning("The weather lock can't stop sleeping from changing the weather: " + WeatherPatches.Error);
         }
 
-        // Island only: the Arcade has its own fixed time (DayNightCycleArcadeSetting).
-        internal static bool TimeLocked => CustomSession.Active && Settings.LockTime.Value && ModWorld.Kind == WorldKind.Island;
+        // Every other world has its own time and weather (the arcade's are settings of its games).
+        private static bool OnIsland => ModWorld.Kind == WorldKind.Island;
+        internal static bool TimeLocked => LockRules.Holds(CustomSession.Active, Settings.LockTime.Value, OnIsland);
 
         private static int _badWeatherIndex = -1;
-        internal static bool WeatherLocked => CustomSession.Active && Settings.LockWeather.Value;
+        internal static bool WeatherLocked => LockRules.Holds(CustomSession.Active, Settings.LockWeather.Value, OnIsland);
 
         // 0 degrees = 6 am, 90 = noon, 180 = 6 pm, 270 = midnight (the game's DayNightCycle).
         internal static float HourToDegrees(float hour) => ((hour - 6f) % 24f + 24f) % 24f * 15f;
@@ -87,20 +89,25 @@ namespace HostTools
             var d = DayNightCycle.InstanceExists ? DayNightCycle.Instance : null;
             if (d != null && d.networkObject != null && d.networkObject.IsServer())
             {
-                if (TimeLocked)
+                int id = d.GetInstanceID();
+                switch (LockRules.ForClock(TimeLocked, _heldClock, id, ModWorld.Kind == WorldKind.None))
                 {
-                    float want = HourToDegrees(Settings.LockedHour.Value);
-                    if (d.GetSpeed() != 0f || Mathf.Abs(Mathf.DeltaAngle(d.GetTimeOfDay(), want)) > 0.5f)
-                    {
-                        d.SetSpeed(0f);
-                        SetClock(d, want);
-                    }
-                    _timeHeld = true;
-                }
-                else if (_timeHeld)
-                {
-                    _timeHeld = false;
-                    if (d.GetSpeed() == 0f) d.SetSpeed(1f);
+                    case LockRules.Clock.Hold:
+                        float want = HourToDegrees(Settings.LockedHour.Value);
+                        if (d.GetSpeed() != 0f || Mathf.Abs(Mathf.DeltaAngle(d.GetTimeOfDay(), want)) > 0.5f)
+                        {
+                            d.SetSpeed(0f);
+                            SetClock(d, want);
+                        }
+                        _heldClock = id;
+                        break;
+                    case LockRules.Clock.Release:
+                        _heldClock = 0;
+                        if (d.GetSpeed() == 0f) d.SetSpeed(1f);
+                        break;
+                    case LockRules.Clock.Forget:
+                        _heldClock = 0;
+                        break;
                 }
             }
 
@@ -131,14 +138,14 @@ namespace HostTools
         /// <summary>Locks the time at <paramref name="hour"/>, or at the current hour when null.</summary>
         internal static string LockTimeAt(float? hour, string actor)
         {
-            float h = hour ?? CurrentHour() ?? Settings.LockedHour.Value;
+            float h = hour ?? (OnIsland ? CurrentHour() : null) ?? Settings.LockedHour.Value;
             h = Mathf.Clamp(h, 0f, 24f) % 24f;
             Settings.LockedHour.Value = h;
             Settings.LockTime.Value = true;
             string text = DayNightCycle.CalculateTimeString(HourToDegrees(h));
             AuditLog.Write(actor, "lock time", text, "");
             Enforce();
-            return "Time locked at " + text + ".";
+            return OnIsland ? "Time locked at " + text + "." : LockRules.AwayTime(text);
         }
 
         internal static string UnlockTime(string actor)
@@ -155,9 +162,19 @@ namespace HostTools
         {
             ok = false;
             var names = WeatherNames();
+            var from = LockRules.ForWeather(OnIsland, !string.IsNullOrWhiteSpace(which), names.Count);
+            if (from == LockRules.Weather.NoChoice) return LockRules.NoChoiceText;
+            if (from == LockRules.Weather.Stored)
+            {
+                Settings.LockWeather.Value = true;
+                string stored = Settings.LockedWeather.Value;
+                AuditLog.Write(actor, "lock weather", string.IsNullOrEmpty(stored) ? "(the island's)" : stored, "");
+                ok = true;
+                return LockRules.AwayWeather(stored);
+            }
             if (names.Count == 0) return "No weather here.";
             int index = -1;
-            if (string.IsNullOrWhiteSpace(which)) index = CurrentWeatherIndex();
+            if (from == LockRules.Weather.Current) index = CurrentWeatherIndex();
             else if (int.TryParse(which, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) && n >= 0 && n < names.Count) index = n;
             else
             {
@@ -171,7 +188,7 @@ namespace HostTools
             AuditLog.Write(actor, "lock weather", names[index], "");
             Enforce();
             ok = true;
-            return "Weather locked: " + names[index] + ".";
+            return OnIsland ? "Weather locked: " + names[index] + "." : LockRules.AwayWeather(names[index]);
         }
 
         internal static string UnlockWeather(string actor)
@@ -214,13 +231,13 @@ namespace HostTools
         internal static int CurrentWeatherIndex() =>
             UnitySingleton<WeatherSystem>.InstanceExists ? GameAccess.CurrentWeatherIndex(UnitySingleton<WeatherSystem>.Instance) : -1;
 
-        /// <summary>The locked weather's index in this world's list, or -1 (Space has its own list; a name it lacks isn't held there).</summary>
+        /// <summary>The locked weather's index in this world's list, or -1 when the island has no such weather.</summary>
         internal static int LockedWeatherIndex()
         {
             string name = Settings.LockedWeather.Value;
             if (string.IsNullOrEmpty(name)) return -1;
             int i = WeatherNames().FindIndex(x => x.Equals(name, StringComparison.OrdinalIgnoreCase));
-            if (i < 0) HostToolsPlugin.L.LogOnce("weather not here " + name, $"The weather lock holds '{name}', which this world doesn't have; its weather isn't held here.");
+            if (i < 0) HostToolsPlugin.L.LogOnce("weather not here " + name, $"The weather lock holds '{name}', which the island doesn't have, so nothing is held. Choose another one on the Server window's World page.");
             return i;
         }
 

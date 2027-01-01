@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.1 (unreleased)
+
+Needs ModdingToolkit 0.6.0. WobblyScript is optional.
+- The weather lock now holds on the island only, like the time lock. Before, it also changed the weather in arcade games.
+- Turning on a lock in Space, the arcade or another world no longer takes that world's time or weather to the island. It holds the hour and weather set on the World page. If no weather was ever locked, it takes the island's own when you're back.
+- With the time lock on, a trip to an arcade game no longer sets the clock there running.
+- Commands that need a custom game now say where to start one: main menu, Play World, Custom Game.
+- Shorter help lines on the Rules page, so they fit in the Server window.
+
 ## 0.4.0 (2027-01-01)
 
 Needs ModdingToolkit 0.6.0. WobblyScript is optional.

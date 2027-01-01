@@ -6,7 +6,7 @@
     <AssemblyName>HostTools</AssemblyName>
     <RootNamespace>HostTools</RootNamespace>
     <Product>HostTools</Product>
-    <Version>0.4.0</Version>
+    <Version>0.4.1</Version>
     <BepInExPluginGuid>cwan.hosttools</BepInExPluginGuid>
     <BepInExPluginName>Host Tools</BepInExPluginName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

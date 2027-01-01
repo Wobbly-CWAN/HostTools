@@ -53,11 +53,11 @@ namespace HostTools
             CheatsAllowed = c.Bind("Rules", "CheatsAllowed", true,
                 "Cheats on this server (custom games). Off: only the host's first player can turn cheats on or use cheat commands; staff and everyone else are refused.");
 
-            LockTime = c.Bind("World", "LockTime", false, "Hold the time of day at LockedHour (custom games, host only). Sleeping doesn't move it.");
+            LockTime = c.Bind("World", "LockTime", false, "Hold the time of day on the island at LockedHour (custom games, host only). Sleeping doesn't move it.");
             LockedHour = c.Bind("World", "LockedHour", 12f, new ConfigDescription("Hour the time lock holds (0-24; 6 is sunrise, 12 noon).",
                 new AcceptableValueRange<float>(0f, 24f)));
-            LockWeather = c.Bind("World", "LockWeather", false, "Hold the weather at LockedWeather (custom games, host only). Sleeping doesn't change it.");
-            LockedWeather = c.Bind("World", "LockedWeather", "", "Name of the weather the lock holds, as the console's lock weather lists it. Empty: the weather when the lock was turned on.");
+            LockWeather = c.Bind("World", "LockWeather", false, "Hold the weather on the island at LockedWeather (custom games, host only). Sleeping doesn't change it.");
+            LockedWeather = c.Bind("World", "LockedWeather", "", "Name of the weather the lock holds, as the console's lock weather lists it. Empty: the island's weather when the lock starts to hold.");
 
             WindowKey = c.Bind("Keys", "ServerWindow", new KeyboardShortcut(UnityEngine.KeyCode.F8),
                 "Opens and closes the Server window (the host's first player, in a custom online game).");

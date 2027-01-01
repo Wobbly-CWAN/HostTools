@@ -36,7 +36,7 @@ namespace HostTools
             if (!CanUse(page.Player))
             {
                 page.Info(page.Player != null && page.Player.CanChangeHostRules
-                    ? "Server settings are for custom online games. This one was started with the game's own Host button, so it stays vanilla."
+                    ? "Server settings are for custom games. This one was started with the game's own Host button, so Host Tools changes nothing here. To start a custom game: main menu, Play World, Custom Game."
                     : "Only the host's first player can change the server, in a custom online game.");
                 return;
             }
@@ -212,14 +212,14 @@ namespace HostTools
         private static void BuildWorld(MenuPage page)
         {
             if (!CanUse(page.Player)) { page.Info("Not hosting a custom game."); return; }
-            page.Info("Locks hold while this PC hosts a custom game, sleeping included.");
+            page.Info("Locks hold on the island while this PC hosts a custom game, sleeping included. Other worlds keep their own time and weather.");
             var lt = page.AddToggle("Lock time", () => Settings.LockTime.Value, v => Say(page, v ? WorldLocks.LockTimeAt(null, Actor(page)) : WorldLocks.UnlockTime(Actor(page))));
-            lt.Help = "Turning it on holds the time it is now.";
+            lt.Help = "On the island: holds the time it is now. Elsewhere: holds the locked hour below.";
             page.AddStepper("Locked hour", () => Settings.LockedHour.Value, v => Settings.LockedHour.Value = v, 1f, 0f, 23f, "0", ":00").Help =
                 "The hour the time lock holds (6 sunrise, 12 noon, 18 sunset).";
             var lw = page.AddToggle("Lock weather", () => Settings.LockWeather.Value, v =>
                 Say(page, v ? WorldLocks.LockWeatherAt(null, Actor(page), out _) : WorldLocks.UnlockWeather(Actor(page))));
-            lw.Help = "Turning it on holds the weather there is now.";
+            lw.Help = "On the island: holds the weather there is now. Elsewhere: holds the locked weather below.";
             var names = WorldLocks.WeatherNames();
             if (names.Count >= 2)
                 page.AddChoice("Locked weather", names, () => System.Math.Max(0, names.FindIndex(n => n == Settings.LockedWeather.Value)),
@@ -236,15 +236,15 @@ namespace HostTools
                 Settings.TravelStaffOnly.Value = v;
                 AuditLog.Write(Actor(page), v ? "trips for staff only" : "trips for everyone", "", "");
             });
-            travel.Help = "Space, the Arcade and back: others' requests are declined and they see: " + Settings.TravelRefusedText.Value;
+            travel.Help = "Others who ask for a trip see: " + Settings.TravelRefusedText.Value;
             page.AddStepper("Phone box wait", () => Settings.PhoneBoxCooldown.Value, v => Settings.PhoneBoxCooldown.Value = (int)v,
-                10f, 0f, 600f, "0", " s").Help = "Seconds each player waits between phone-box vehicles (0: no wait). It covers phone boxes only: props spawned with Cheats Menu don't wait.";
+                10f, 0f, 600f, "0", " s").Help = "Seconds each player waits between vehicles from a phone box. 0: no wait. Cheats Menu's props don't wait.";
             var cheats = page.AddToggle("Cheats allowed", () => Settings.CheatsAllowed.Value, v =>
             {
                 Settings.CheatsAllowed.Value = v;
                 AuditLog.Write(Actor(page), v ? "cheats allowed" : "cheats not allowed", "", "");
             });
-            cheats.Help = "Off: only you can turn cheats on or use cheat commands; staff and everyone else are refused. Cheats still need cheats on in the world.";
+            cheats.Help = "Off: only you can turn cheats on or use cheat commands. On: cheats still have to be on in the world.";
         }
 
         internal static string LogText(int count)
@@ -284,7 +284,7 @@ namespace HostTools
             {
                 case Api.Result.Done: return "Done.";
                 case Api.Result.NotHost: return "This PC isn't hosting an online game.";
-                case Api.Result.NotCustomSession: return "This game was started with the game's own Host button; Host Tools leaves it vanilla.";
+                case Api.Result.NotCustomSession: return "This game was started with the game's own Host button, so Host Tools changes nothing here. To start a custom game: main menu, Play World, Custom Game.";
                 case Api.Result.NoPlayer: return "That player isn't here (any more).";
                 case Api.Result.OwnMachine: return "That's a player on your PC. Split-screen guests here leave with the game's own drop-out.";
                 case Api.Result.NoPlatformId: return "No platform ID for that PC: it can be kicked, not banned.";

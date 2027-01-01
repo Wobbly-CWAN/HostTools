@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using HostTools;
 using HostTools.Scripting;
 
 namespace HostToolsRulesTest
@@ -35,6 +36,7 @@ namespace HostToolsRulesTest
             SF1Surface();
             RT1RatesApart();
             VP1Versions();
+            LK1Locks();
             ScriptCallsFile();
             Console.WriteLine($"RESULT pass={_pass} fail={_fail}");
             return _fail == 0 ? 0 : 1;
@@ -203,6 +205,49 @@ namespace HostToolsRulesTest
             for (int i = 0; i < 6; i++) r.Kick.Count(1000 + i * 20);
             Check("RT1 six kicks fill the kick rate", !r.Kick.Free(1200, 10, 6, 600));
             Check("RT1 and a ban is still free", r.Ban.Free(1200, 30, 3, 600));
+        }
+
+        private static void LK1Locks()
+        {
+            for (int n = 0; n < 8; n++)
+            {
+                bool custom = (n & 4) != 0, on = (n & 2) != 0, island = (n & 1) != 0;
+                Check($"LK1 holds: custom {custom}, on {on}, island {island}", LockRules.Holds(custom, on, island) == (n == 7));
+            }
+
+            void Clock(bool locked, int held, int now, bool between, LockRules.Clock want)
+            {
+                var got = LockRules.ForClock(locked, held, now, between);
+                Check($"LK1 clock: locked {locked}, held {held}, now {now}, between {between} is {want}", got == want, got.ToString());
+            }
+            Clock(true, 0, 5, false, LockRules.Clock.Hold);
+            Clock(true, 5, 6, false, LockRules.Clock.Hold);
+            Clock(false, 0, 5, false, LockRules.Clock.Leave);
+            Clock(false, 5, 5, false, LockRules.Clock.Release);
+            Clock(false, 5, 6, false, LockRules.Clock.Forget);
+            Clock(false, 5, 5, true, LockRules.Clock.Leave);
+            Clock(false, 5, 6, true, LockRules.Clock.Leave);
+
+            void Weather(bool island, bool named, int listed, LockRules.Weather want)
+            {
+                var got = LockRules.ForWeather(island, named, listed);
+                Check($"LK1 weather: island {island}, named {named}, listed {listed} is {want}", got == want, got.ToString());
+            }
+            Weather(true, false, 5, LockRules.Weather.Current);
+            Weather(false, false, 5, LockRules.Weather.Stored);
+            Weather(false, false, 1, LockRules.Weather.Stored);
+            Weather(false, false, 0, LockRules.Weather.Stored);
+            Weather(true, true, 5, LockRules.Weather.Match);
+            Weather(false, true, 5, LockRules.Weather.Match);
+            Weather(false, true, 1, LockRules.Weather.NoChoice);
+            Weather(false, true, 0, LockRules.Weather.NoChoice);
+            Weather(true, true, 1, LockRules.Weather.Match);
+
+            string later = "Weather lock on. It holds on the island, with the weather there when you're back.";
+            Check("LK1 away, no weather stored", LockRules.AwayWeather("") == later, LockRules.AwayWeather(""));
+            Check("LK1 away, null weather", LockRules.AwayWeather(null) == later, LockRules.AwayWeather(null));
+            Check("LK1 away, a stored weather", LockRules.AwayWeather("Clear") == "Weather lock on. It holds on the island: Clear.", LockRules.AwayWeather("Clear"));
+            Check("LK1 away, the time", LockRules.AwayTime("21:00") == "Time lock on. It holds on the island, at 21:00.", LockRules.AwayTime("21:00"));
         }
 
         private static void VP1Versions()

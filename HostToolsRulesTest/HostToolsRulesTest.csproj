@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Offline tests of the script calls' rules (HostTools/Scripting/ScriptRules.cs) and of docs/script-calls.md against the
-       registered names (ScriptSurface.cs): no game, toolkit or WobblyScript. ScriptCallsDoc.cs is WobblyScript 1.2.0's:
+       registered names (ScriptSurface.cs), and of the time and weather locks' decisions (LockRules.cs): no game, toolkit or WobblyScript. ScriptCallsDoc.cs is WobblyScript 1.2.0's:
        copy, don't edit. At each release, copy the released docs/script-calls.md to baseline/.
        Run: dotnet run -c Release (in this folder). -->
   <PropertyGroup>
@@ -15,6 +15,7 @@
   <ItemGroup>
     <Compile Include="../HostTools/Scripting/ScriptRules.cs" />
     <Compile Include="../HostTools/Scripting/ScriptSurface.cs" />
+    <Compile Include="../HostTools/LockRules.cs" />
     <EmbeddedResource Include="../docs/script-calls.md" LogicalName="docs/script-calls.md" />
     <EmbeddedResource Include="../CHANGELOG.md" LogicalName="CHANGELOG.md" />
     <EmbeddedResource Include="../HostTools/HostTools.csproj" LogicalName="HostTools.csproj" />

@@ -38,7 +38,7 @@ namespace HostTools
             Add("unban", "unban <id or number from bans>: lifts a ban", Unban);
             Add("bans", "bans: lists the bans, newest first", BansList);
             AddCmd("announce", Caps.Announce, "announce [\"text\"]: a banner on every PC now (no text: the configured announcement)", Announce);
-            AddCmd("lock", Caps.Lock, "lock time [0-24|off] | lock weather [name|number|off]: holds the time or the weather (no value: what it is now)", Lock);
+            AddCmd("lock", Caps.Lock, "lock time [0-24|off] | lock weather [name|number|off]: holds the time or the weather on the island (no value: what it is now)", Lock);
         }
 
         private static void Add(string name, string help, Action<ConsoleCall> run)
