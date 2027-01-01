@@ -569,7 +569,7 @@ namespace HostToolsScriptTest
             approval.Value = true;
             yield return Wait(0.5f);
             yield return Ask(Kick, "probe");
-            Expect("S3 given again: the call works", Kick, "probe", "true|false|host");
+            Expect("S3 given again: the call works", Kick, "probe", "true|false|the host");
         }
 
         // ---------------------------------------------------------------- S4
@@ -581,7 +581,7 @@ namespace HostToolsScriptTest
             yield return Console("cmd htkick \"" + name + "\"", new StringBuilder());
             var o = new Outcome();
             yield return Until(() => Report.Value(CmdPack, "cmd") != null, 10f, o);
-            Expect("S4 the host's own command passes the permission check and is refused for the host's PC", CmdPack, "cmd", "true|false|host");
+            Expect("S4 the host's own command passes the permission check and is refused for the host's PC", CmdPack, "cmd", "true|false|the host");
         }
 
         // ---------------------------------------------------------------- S5

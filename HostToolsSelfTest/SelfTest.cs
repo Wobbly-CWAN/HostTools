@@ -146,7 +146,7 @@ namespace HostToolsSelfTest
             }
             catch (Exception e) { Check("BepInEx's log can be read", false, e.Message); return; }
             Check("without WobblyScript: 'no script calls' is logged, and nothing failed to load",
-                log.Contains("WobblyScript isn't installed: no script calls")
+                log.Contains("WobblyScript isn't loaded: no script calls")
                 && !log.Split('\n').Any(l => l.Contains("TypeLoadException") && (l.Contains("HostTools") || l.Contains("WobblyScript")))
                 && !log.Contains("Could not load file or assembly 'WobblyScript"));
         }
