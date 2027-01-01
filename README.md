@@ -88,13 +88,14 @@ A script that keeps a player handle after they left gets a script error when it 
 
 ### What was tested
 
-These runs were made with Host Tools 0.3.0 and WobblyScript 1.0. Host Tools 0.4.0's script calls haven't run in a game yet.
+**Host Tools 0.4.0 with WobblyScript 1.2.0, on Steam:** every script call was there and answered, for the host's own players. Kicks and bans aimed at them were refused, and without the host's permission a pack got `not allowed`. Between two PCs, the second one without ModdingToolkit or any of our mods, the Vote Kick pack ran: a joined player was voted out and could join again, and a vote removed only that PC's split-screen guest. On PC Game Pass, Vote Kick was listed, could be allowed, and refused a vote against the host's own player.
+
+**Host Tools 0.3.0 with WobblyScript 1.0:** the rest of this part comes from these earlier runs.
 
 On the Steam exe and PC Game Pass the script calls loaded and the reads worked. With a second PC that had no ModdingToolkit, Host Tools or WobblyScript, over a direct IP connection: a script dropped its split-screen guest alone, kicked the PC with and without a message, banned it, and unban let it back in. The host's banner, the audit lines, the events, the kick rate, and emotes from the other PC (thumbs up and down, sent by the test plugin through the game's own emote call) all worked. A script's kick or ban of the host's own players was refused. Without WobblyScript, Host Tools loads as before (checked on the Steam and Crossplay exes).
 
 Not tried in a game yet:
 - A joined player's command being refused for lack of the right to kick or ban.
-- A vote kick pack (none is written yet).
 - A PC with no mod loader at all (the second PC had BepInEx and one test plugin).
 - Crossplay and Steam lobby joins: banning or reading the platform of a Steam or Epic ID, emotes from another PC over those connections, and the PC number after a rejoin where the connection has no stable ID.
 - A PC Game Pass host with a player on another PC: script kick, ban and emotes, and the refusal to drop one guest.

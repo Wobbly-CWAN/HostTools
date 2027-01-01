@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 (unreleased)
+## 0.4.0 (2027-01-01)
 
 Needs ModdingToolkit 0.6.0. WobblyScript is optional.
 - The default announcement is now "Welcome to the game." If you already have a settings file, it keeps the message it has.
