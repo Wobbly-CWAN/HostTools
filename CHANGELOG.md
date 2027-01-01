@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.1 (unreleased)
+## 0.4.1 (2027-01-01)
 
 Needs ModdingToolkit 0.6.0. WobblyScript is optional.
 - The weather lock now holds on the island only, like the time lock. Before, it also changed the weather in arcade games.

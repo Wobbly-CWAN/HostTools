@@ -88,6 +88,8 @@ A script that keeps a player handle after they left gets a script error when it 
 
 ### What was tested
 
+**Host Tools 0.4.1:** the self-test passed on the Steam exe, with a trial build of ModdingToolkit 0.9.0, and on PC Game Pass, with ModdingToolkit 0.7.2. On Steam it also went to an empty world and back with both locks on: that world kept its own time and weather, and the island's were held again afterwards. That part did not run on Game Pass, because 0.7.2 has no empty world. Space, the arcade and a second PC were not part of these runs.
+
 **Host Tools 0.4.0 with WobblyScript 1.2.0, on Steam:** every script call was there and answered, for the host's own players. Kicks and bans aimed at them were refused, and without the host's permission a pack got `not allowed`. Between two PCs, the second one without ModdingToolkit or any of our mods, the Vote Kick pack ran: a joined player was voted out and could join again, and a vote removed only that PC's split-screen guest. On PC Game Pass, Vote Kick was listed, could be allowed, and refused a vote against the host's own player.
 
 **Host Tools 0.3.0 with WobblyScript 1.0:** the rest of this part comes from these earlier runs.
